@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macro Strategy Monitor · Mattia Mariani</title>
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js"></script>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0f1115; --surface-1: #161a21; --surface-2: #1d222b; --line: #2a303b;
+  --text-primary: #eceef2; --text-secondary: #9aa3b2; --text-muted: #6b7484;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
+  --portfolio: #eceef2;
+  --div-neg: #338ced; --div-mid: #383838; --div-pos: #eb6263;
+  --good: #0aac23; --bad: #eb6263;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text-primary);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 60px; }
+header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap;
+  border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
+h1 span { color: var(--text-secondary); font-weight: 400; }
+.sub { color: var(--text-secondary); margin-top: 4px; max-width: 720px; }
+.meta { font-family: var(--mono); font-size: 12px; color: var(--text-muted); text-align: right; }
+.meta a { color: var(--text-secondary); }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary);
+  margin: 36px 0 12px; font-weight: 600; }
+.note { color: var(--text-muted); font-size: 12px; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; }
+.kpi { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.kpi .v { font-family: var(--mono); font-size: 26px; font-weight: 600; }
+.kpi .l { color: var(--text-secondary); font-size: 12px; }
+.panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+.grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.toggle { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; }
+.toggle button { background: none; border: 0; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px;
+  cursor: pointer; font: inherit; font-size: 13px; }
+.toggle button.on { background: var(--line); color: var(--text-primary); }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+#map svg path.country { stroke: var(--bg); stroke-width: 0.5; }
+#map svg path.active { cursor: pointer; }
+#map svg path.active:hover { stroke: var(--text-primary); stroke-width: 1.2; }
+.legend { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.legend .bar { width: 160px; height: 8px; border-radius: 4px; }
+#detail h3 { margin: 0 0 2px; font-size: 18px; }
+#detail .bank { color: var(--text-secondary); font-size: 13px; margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { padding: 7px 8px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
+th:first-child, td:first-child { text-align: left; }
+td.num, .mono { font-family: var(--mono); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; position: relative; }
+.card .tag { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.card .name { font-weight: 600; margin: 2px 0 8px; display: flex; align-items: center; gap: 8px; }
+.card .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.card .head { font-family: var(--mono); font-size: 14px; margin-bottom: 8px; }
+.card .posbar { height: 6px; background: var(--surface-2); border-radius: 3px; position: relative; margin: 6px 0 10px; }
+.card .posbar i { position: absolute; top: 0; height: 6px; border-radius: 3px; }
+.card .posbar b { position: absolute; left: 50%; top: -3px; width: 1px; height: 12px; background: var(--text-muted); }
+.card dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 0; font-size: 12px; }
+.card dt { color: var(--text-secondary); } .card dd { margin: 0; font-family: var(--mono); text-align: right; }
+.card .cm { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
+.card a { color: var(--text-muted); font-size: 12px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 99px; font-size: 12px;
+  border: 1px solid var(--line); background: var(--surface-2); color: var(--text-primary); cursor: pointer; user-select: none; }
+.chip.off { opacity: 0.4; }
+.chip .sw { width: 14px; height: 3px; border-radius: 2px; }
+.tip { position: fixed; pointer-events: none; background: #0b0d11; border: 1px solid var(--line); border-radius: 8px;
+  padding: 8px 10px; font-size: 12px; z-index: 10; display: none; min-width: 140px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.tip .t { color: var(--text-secondary); margin-bottom: 4px; font-family: var(--mono); }
+.tip .r { display: flex; justify-content: space-between; gap: 14px; }
+.tip .r span:last-child { font-family: var(--mono); }
+.axis text { fill: var(--text-muted); font-size: 11px; font-family: var(--mono); }
+.axis path, .axis line { stroke: var(--line); }
+.gridl line { stroke: var(--line); stroke-opacity: 0.6; }
+.heat td { text-align: center; font-family: var(--mono); }
+.pill { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--surface-2); }
+footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
+.err { color: var(--bad); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Macro Strategy Monitor <span>· Mattia Mariani</span></h1>
+      <div class="sub">Systematic rates and FX strategies built on monetary-policy fundamentals. Signals are recomputed
+        automatically every week from FRED, the ECB Data Portal and Statistics Denmark, and logged ex ante.</div>
+    </div>
+    <div class="meta" id="meta"></div>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Central-bank map</h2>
+  <div class="grid2">
+    <div class="panel">
+      <div class="row">
+        <div class="toggle" id="layerToggle">
+          <button data-l="policy" class="on">Policy mispricing</button>
+          <button data-l="fx">FX carry book</button>
+        </div>
+        <div class="legend" id="mapLegend"></div>
+      </div>
+      <div id="map"></div>
+      <div class="note" id="mapNote"></div>
+    </div>
+    <div class="panel" id="detail"></div>
+  </div>
+
+  <h2>Today's signals</h2>
+  <div class="cards" id="cards"></div>
+
+  <h2>Performance</h2>
+  <div class="panel">
+    <div class="row">
+      <div class="chips" id="chips"></div>
+      <div class="toggle" id="rangeToggle"></div>
+    </div>
+    <div id="perf"></div>
+    <div class="note">Cumulative excess return, each strategy rescaled to <span id="tv"></span>% annual volatility so they can be
+      compared; the portfolio is an equal-risk average of the strategies. Backtests net of transaction costs, no look-ahead.</div>
+  </div>
+
+  <div class="panel" style="margin-top:16px; overflow-x:auto">
+    <table id="statsTable"></table>
+  </div>
+
+  <div class="grid2" style="margin-top:16px">
+    <div class="panel" style="overflow-x:auto">
+      <div class="row"><b>Stress episodes</b><span class="note">cumulative return, % (at <span class="tv2"></span>% vol)</span></div>
+      <table id="episodes" class="heat"></table>
+    </div>
+    <div class="panel">
+      <div class="row"><b>Correlation of monthly returns</b><span class="note">low correlation = diversification</span></div>
+      <div id="corr"></div>
+    </div>
+  </div>
+
+  <h2>Live track record</h2>
+  <div class="panel" style="overflow-x:auto">
+    <div class="row"><div id="liveHead"></div></div>
+    <table id="trackTable"></table>
+    <div class="note" style="margin-top:8px">Each signal is written to <span class="mono">track_record.json</span> when it is computed and
+      committed to the public repository, so its timestamp is verifiable in the git history. Results after the live date are
+      genuinely out of sample.</div>
+  </div>
+
+  <footer>
+    Research project, not investment advice. Backtest results are hypothetical and do not represent actual trading.
+    Code and methodology: <a id="repoLink" href="https://github.com/gabsmm18/macro-strategy-monitor">github.com/gabsmm18/macro-strategy-monitor</a>.
+    <div id="errs"></div>
+  </footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const COLORS = ["--series-1","--series-2","--series-3","--series-4","--series-5"].map(v =>
+  getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const fmt = (x, d = 2, sign = false) => x == null ? "–" : (sign && x > 0 ? "+" : "") + x.toFixed(d);
+const tip = d3.select("#tip");
+function showTip(ev, html) {
+  tip.html(html).style("display", "block");
+  const w = tip.node().offsetWidth, h = tip.node().offsetHeight;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style("left", x + "px").style("top", y + "px");
+}
+const hideTip = () => tip.style("display", "none");
+
+Promise.all([
+  fetch("data.json", {cache: "no-store"}).then(r => r.json()),
+  fetch("https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json").then(r => r.json())
+]).then(([D, world]) => render(D, world)).catch(e => {
+  document.querySelector(".wrap").insertAdjacentHTML("beforeend",
+    `<p class="err">Could not load data.json (${e}). Run the GitHub Action once to generate it.</p>`);
+});
+
+function render(D, world) {
+  const S = D.strategies;
+  S.forEach((s, i) => s.color = COLORS[i % COLORS.length]);
+  const byId = Object.fromEntries(S.map(s => [s.id, s]));
+  document.querySelectorAll("#tv,.tv2").forEach(e => e.textContent = D.target_vol_pct);
+
+  // ---------- header + KPIs
+  d3.select("#meta").html(`Updated ${D.generated_at}<br>Live since ${D.track_record.live_since}<br>
+    <a href="data.json">data.json</a> · <a href="track_record.json">track_record.json</a>`);
+  const P = D.portfolio;
+  const kp = [
+    [fmt(P?.stats.sharpe), "Portfolio Sharpe ratio"],
+    [fmt(P?.avg_single_sharpe), "Average single-strategy Sharpe"],
+    [fmt(P?.stats.max_dd_pct, 1) + "%", "Portfolio max drawdown"],
+    [fmt(P?.episodes?.["2022 hiking cycle"], 1, true) + "%", "Portfolio in 2022"],
+    [S.length, "Live strategies"],
+  ];
+  d3.select("#kpis").selectAll("div").data(kp).join("div").attr("class", "kpi")
+    .html(d => `<div class="v">${d[0]}</div><div class="l">${d[1]}</div>`);
+
+  renderMap(D, world, byId);
+  renderCards(S);
+  renderPerf(D, S);
+  renderStats(D, S);
+  renderEpisodes(D, S);
+  renderCorr(D, S);
+  renderTrack(D, byId);
+  if (Object.keys(D.errors || {}).length)
+    d3.select("#errs").html("Data issues in the last run: " + Object.entries(D.errors).map(([k, v]) => `${k} (${v})`).join("; "))
+      .attr("class", "err");
+}
+
+// ---------------------------------------------------------------- map
+function renderMap(D, world, byId) {
+  const W = 760, H = 380;
+  const svg = d3.select("#map").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  const countries = topojson.feature(world, world.objects.countries).features
+    .filter(f => f.id !== "010");
+  const proj = d3.geoNaturalEarth1();
+  const path = d3.geoPath(proj);
+  const WORLD = {type: "FeatureCollection", features: countries};
+  const ATLANTIC = {type: "MultiPoint", coordinates: [[-126, 24], [32, 24], [-126, 68], [32, 68], [-40, 72]]};
+  const fit = obj => proj.fitExtent([[6, 6], [W - 6, H - 6]], obj);
+  fit(WORLD);
+  const CB = D.central_banks, EA = new Set(D.euro_area_codes);
+  const regionOf = id => id === "840" ? "us" : id === "208" ? "dk" : EA.has(id) ? "ea" : null;
+  const book = byId.fx_carry?.fx_book || [];
+  const ccyOf = {}; book.forEach(b => b.countries.forEach(c => ccyOf[c] = b));
+
+  const div = d3.scaleLinear().domain([-2, 0, 2]).range([css("--div-neg"), css("--div-mid"), css("--div-pos")]).clamp(true);
+  const fxc = d3.scaleLinear().domain([-0.5, 0, 0.5]).range([css("--div-pos"), css("--div-mid"), css("--div-neg")]).clamp(true);
+
+  const paths = svg.append("g").selectAll("path").data(countries).join("path")
+    .attr("class", "country").attr("d", path);
+
+  // divergence arc US <-> euro area
+  const arcG = svg.append("g");
+  function drawArc() {
+    arcG.selectAll("*").remove();
+    if (!D.divergence || !CB.us || !CB.ea) return;
+    const a = proj([-95, 39]), b = proj([10, 49]);
+    const mx = (a[0] + b[0]) / 2, my = Math.min(a[1], b[1]) - 70;
+    arcG.append("path").attr("d", `M${a[0]},${a[1]} Q${mx},${my} ${b[0]},${b[1]}`)
+      .attr("fill", "none").attr("stroke", css("--text-secondary")).attr("stroke-width", 1.5).attr("stroke-dasharray", "4 4");
+    arcG.append("text").attr("x", mx).attr("y", my + 28).attr("text-anchor", "middle")
+      .attr("fill", css("--text-primary")).attr("font-size", 12).attr("font-family", "var(--mono)")
+      .text(`Divergence ${fmt(D.divergence.value, 2, true)}pp → position ${fmt(D.divergence.position, 2, true)}`);
+  }
+
+  function setLayer(l) {
+    d3.selectAll("#layerToggle button").classed("on", function () { return this.dataset.l === l; });
+    fit(l === "policy" ? ATLANTIC : WORLD);
+    paths.attr("d", path);
+    if (l === "policy") {
+      paths.attr("fill", d => {
+        const r = regionOf(d.id);
+        if (r === "us" || r === "ea") return div(CB[r]?.market_gap ?? 0);
+        if (r === "dk") return CB.dk ? div(-(CB.dk.emp ?? 0) * 0.8) : css("--surface-2");
+        return css("--surface-2");
+      }).classed("active", d => !!regionOf(d.id))
+        .on("mousemove", (ev, d) => {
+          const r = regionOf(d.id); if (!r || !CB[r]) return hideTip();
+          const c = CB[r];
+          showTip(ev, r === "dk"
+            ? `<div class="t">${c.bank}</div><div class="r"><span>Pressure index (EMP)</span><span>${fmt(c.emp)}</span></div>
+               <div class="r"><span>Spread vs ECB</span><span>${fmt(c.spread_vs_ecb)}pp</span></div>`
+            : `<div class="t">${c.bank}</div><div class="r"><span>Policy rate</span><span>${fmt(c.policy_rate)}%</span></div>
+               <div class="r"><span>2y yield</span><span>${fmt(c.y2)}%</span></div><div class="r"><span>Taylor rate</span><span>${fmt(c.taylor)}%</span></div>
+               <div class="r"><span>Market gap</span><span>${fmt(c.market_gap, 2, true)}pp</span></div>`);
+        })
+        .on("mouseleave", hideTip).on("click", (ev, d) => { const r = regionOf(d.id); if (r) showDetail(r); });
+      drawArc();
+      d3.select("#mapLegend").html(`<span>market prices too little tightening</span>
+        <span class="bar" style="background:linear-gradient(90deg,${css("--div-neg")},${css("--div-mid")},${css("--div-pos")})"></span>
+        <span>too much</span>`);
+      d3.select("#mapNote").text("Colour = 2-year yield minus an ELB-constrained Taylor rule (Denmark: exchange-market pressure on the krone peg). Click a region for details.");
+    } else {
+      arcG.selectAll("*").remove();
+      paths.attr("fill", d => ccyOf[d.id] ? fxc(ccyOf[d.id].weight ?? 0) : css("--surface-2"))
+        .classed("active", d => !!ccyOf[d.id])
+        .on("mousemove", (ev, d) => {
+          const b = ccyOf[d.id]; if (!b) return hideTip();
+          showTip(ev, `<div class="t">${b.ccy}</div><div class="r"><span>3m rate</span><span>${fmt(b.carry_pct)}%</span></div>
+            <div class="r"><span>3m momentum</span><span>${fmt(b.momentum_pct, 2, true)}%</span></div>
+            <div class="r"><span>Carry weight</span><span>${fmt(b.carry_weight, 2, true)}</span></div>
+            <div class="r"><span>After momentum filter</span><span>${fmt(b.weight, 2, true)}</span></div>`);
+        })
+        .on("mouseleave", hideTip).on("click", () => showDetail("fx"));
+      d3.select("#mapLegend").html(`<span>short</span>
+        <span class="bar" style="background:linear-gradient(90deg,${css("--div-pos")},${css("--div-mid")},${css("--div-neg")})"></span>
+        <span>long vs USD</span>`);
+      d3.select("#mapNote").text("Colour = target weight of each G10 currency in the carry book (top-3 vs bottom-3 interest rates, filtered by 3-month momentum).");
+    }
+  }
+  d3.selectAll("#layerToggle button").on("click", function () { setLayer(this.dataset.l); showDetail(this.dataset.l === "fx" ? "fx" : "ea"); });
+
+  function showDetail(r) {
+    const el = d3.select("#detail").html("");
+    if (r === "fx") {
+      el.append("h3").text("G10 carry book");
+      el.append("div").attr("class", "bank").text(`Target weights as of ${byId.fx_carry?.signal.as_of ?? "–"}`);
+      const t = el.append("table");
+      t.append("tr").html("<th>Currency</th><th>3m rate</th><th>Momentum</th><th>Weight</th>");
+      book.slice().sort((a, b) => b.carry_pct - a.carry_pct).forEach(b =>
+        t.append("tr").html(`<td>${b.ccy}</td><td class="num">${fmt(b.carry_pct)}%</td><td class="num">${fmt(b.momentum_pct, 2, true)}%</td>
+          <td class="num">${fmt(b.weight, 2, true)}</td>`));
+      return;
+    }
+    const c = CB[r]; if (!c) return;
+    el.append("h3").text(c.name);
+    el.append("div").attr("class", "bank").text(`${c.bank} · as of ${c.as_of}`);
+    const t = el.append("table");
+    const rows = r === "dk"
+      ? [["Policy rate", fmt(c.policy_rate) + "%"], ["Spread vs ECB", fmt(c.spread_vs_ecb, 2, true) + "pp"],
+         ["EUR/DKK", fmt(c.eurdkk, 4)], ["Deviation from central rate", fmt(c.deviation_pct, 3, true) + "%"],
+         ["FX interventions (month)", fmt(c.interventions_bn, 1) + " bn"], ["Pressure index (EMP)", fmt(c.emp, 2, true)]]
+      : [["Policy rate", fmt(c.policy_rate) + "%"], ["2-year yield", fmt(c.y2) + "%"], ["Taylor rate (ELB floor)", fmt(c.taylor) + "%"],
+         ["Market gap (2y − rule)", fmt(c.market_gap, 2, true) + "pp"], ["Policy gap (rate − rule)", fmt(c.policy_gap, 2, true) + "pp"]];
+    rows.forEach(([k, v]) => t.append("tr").html(`<td>${k}</td><td class="num">${v}</td>`));
+    if (r === "dk") el.append("p").attr("class", "note").text(c.reading);
+    // mini chart
+    const h = c.history; if (!h) return;
+    const series = r === "dk" ? [["EMP", h.emp, css("--series-3")]]
+      : [["Taylor rule", h.taylor, css("--text-primary")], ["Policy rate", h.policy, css("--series-1")], ["2y yield", h.y2, css("--series-2")]];
+    miniLines(el.append("div").style("margin-top", "12px"), h.dates, series);
+  }
+  setLayer("policy"); showDetail("ea");
+}
+
+function miniLines(sel, dates, series) {
+  const W = 420, H = 170, m = {t: 8, r: 8, b: 22, l: 34};
+  const x = d3.scalePoint().domain(dates).range([m.l, W - m.r]);
+  const all = series.flatMap(s => s[1]).filter(v => v != null);
+  const y = d3.scaleLinear().domain(d3.extent(all)).nice().range([H - m.b, m.t]);
+  const svg = sel.append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "gridl").attr("transform", `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat("")).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4)).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`)
+    .call(d3.axisBottom(x).tickValues(dates.filter((d, i) => i % 24 === 0)).tickFormat(d => d.slice(0, 4)));
+  series.forEach(([n, v, c]) => svg.append("path").datum(v.map((val, i) => [dates[i], val]).filter(p => p[1] != null))
+    .attr("fill", "none").attr("stroke", c).attr("stroke-width", 2).attr("d", d3.line().x(p => x(p[0])).y(p => y(p[1]))));
+  sel.append("div").attr("class", "chips").style("margin-top", "4px").html(series.map(([n, , c]) =>
+    `<span class="chip" style="cursor:default"><span class="sw" style="background:${c}"></span>${n}</span>`).join(""));
+}
+
+// ---------------------------------------------------------------- cards
+function renderCards(S) {
+  d3.select("#cards").selectAll("div.card").data(S).join("div").attr("class", "card").html(s => {
+    const p = s.signal.position ?? 0, isLS = !["mortgage", "fx_carry"].includes(s.id);
+    const bar = isLS
+      ? `<i style="left:${p >= 0 ? 50 : 50 + p * 50}%;width:${Math.abs(p) * 50}%;background:${s.color}"></i><b></b>`
+      : `<i style="left:0;width:${Math.min(1, p / 2) * 100}%;background:${s.color}"></i>`;
+    const dl = Object.entries(s.signal.metrics || {}).map(([k, v]) =>
+      `<dt>${k}</dt><dd>${v == null ? "–" : (typeof v === "number" ? (s.id === "fx_carry" ? fmt(v, 2, true) : fmt(v, k.includes("bp") ? 0 : 2)) : v)}</dd>`).join("");
+    return `<div class="tag">${s.asset_class} · as of ${s.signal.as_of}</div>
+      <div class="name"><span class="dot" style="background:${s.color}"></span>${s.name}</div>
+      <div class="head">${s.signal.headline}</div><div class="posbar">${bar}</div>
+      <dl>${dl}</dl><div class="cm">${s.signal.comment}</div>
+      <div style="margin-top:8px"><a href="${s.repo}" target="_blank">Code & methodology ↗</a></div>`;
+  });
+}
+
+// ---------------------------------------------------------------- performance
+function renderPerf(D, S) {
+  const ranges = [["All", null, null], ["GFC", "2007-06", "2010-06"], ["Euro crisis", "2010-06", "2013-06"],
+                  ["COVID", "2019-10", "2021-06"], ["2022", "2021-10", "2023-06"], ["Since 2023", "2023-01", null]];
+  const lines = S.map(s => ({id: s.id, name: s.name, color: s.color, dates: s.series.dates, cum: s.series.cum, w: 2}));
+  if (D.portfolio) lines.push({id: "portfolio", name: "Equal-risk portfolio", color: css("--portfolio"),
+    dates: D.portfolio.series.dates, cum: D.portfolio.series.cum, w: 3});
+  const on = new Set(lines.map(l => l.id));
+  let range = ranges[0];
+
+  d3.select("#chips").selectAll("span").data(lines).join("span").attr("class", "chip")
+    .html(l => `<span class="sw" style="background:${l.color};height:${l.w}px"></span>${l.name}`)
+    .on("click", function (ev, l) { on.has(l.id) ? on.delete(l.id) : on.add(l.id); d3.select(this).classed("off", !on.has(l.id)); draw(); });
+  d3.select("#rangeToggle").selectAll("button").data(ranges).join("button").text(r => r[0])
+    .classed("on", r => r === range).on("click", (ev, r) => { range = r;
+      d3.selectAll("#rangeToggle button").classed("on", x => x === r); draw(); });
+
+  const W = 1180, H = 380, m = {t: 12, r: 150, b: 26, l: 46};
+  const svg = d3.select("#perf").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  const gGrid = svg.append("g"), gAx = svg.append("g"), gAy = svg.append("g"), gL = svg.append("g"), gLab = svg.append("g");
+  const cross = svg.append("line").attr("stroke", css("--text-muted")).attr("y1", m.t).attr("y2", H - m.b).style("display", "none");
+  const toDate = s => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, 1);
+
+  function draw() {
+    const vis = lines.filter(l => on.has(l.id)).map(l => {
+      let pts = l.dates.map((d, i) => [toDate(d), l.cum[i], d]);
+      if (range[1]) pts = pts.filter(p => p[2] >= range[1]);
+      if (range[2]) pts = pts.filter(p => p[2] <= range[2]);
+      const base = range[1] && pts.length ? pts[0][1] : 0;      // rebase to 0 at window start
+      return {...l, pts: pts.map(p => [p[0], p[1] - base, p[2]])};
+    }).filter(l => l.pts.length);
+    const xs = d3.extent(vis.flatMap(l => l.pts.map(p => p[0])));
+    const x = d3.scaleTime().domain(xs).range([m.l, W - m.r]);
+    const y = d3.scaleLinear().domain(d3.extent([0, ...vis.flatMap(l => l.pts.map(p => p[1]))])).nice().range([H - m.b, m.t]);
+    gGrid.attr("class", "gridl").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickSize(-(W - m.l - m.r)).tickFormat(""))
+      .select(".domain").remove();
+    gAy.attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickFormat(v => v + "%")).select(".domain").remove();
+    gAx.attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(8));
+    gL.selectAll("path").data(vis, l => l.id).join("path").attr("fill", "none").attr("stroke", l => l.color)
+      .attr("stroke-width", l => l.w).attr("stroke-linejoin", "round").attr("d", l => d3.line().x(p => x(p[0])).y(p => y(p[1]))(l.pts));
+    // direct labels at line ends, de-collided
+    const labs = vis.map(l => ({l, y: y(l.pts[l.pts.length - 1][1]), v: l.pts[l.pts.length - 1][1]})).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labs.length; i++) if (labs[i].y - labs[i - 1].y < 14) labs[i].y = labs[i - 1].y + 14;
+    gLab.selectAll("text").data(labs, d => d.l.id).join("text").attr("x", W - m.r + 6).attr("y", d => d.y + 4)
+      .attr("fill", css("--text-secondary")).attr("font-size", 11).text(d => `${d.l.name.split(" ").slice(0, 2).join(" ")} ${fmt(d.v, 0, true)}%`);
+    svg.on("mousemove", ev => {
+      const [mx] = d3.pointer(ev); if (mx < m.l || mx > W - m.r) { cross.style("display", "none"); return hideTip(); }
+      const t = x.invert(mx);
+      const rows = vis.map(l => { const i = d3.bisector(p => p[0]).center(l.pts, t); return [l, l.pts[i]]; }).filter(r => r[1]);
+      if (!rows.length) return;
+      cross.attr("x1", x(rows[0][1][0])).attr("x2", x(rows[0][1][0])).style("display", null);
+      showTip(ev, `<div class="t">${rows[0][1][2]}</div>` + rows.sort((a, b) => b[1][1] - a[1][1]).map(([l, p]) =>
+        `<div class="r"><span><span class="dot" style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${l.color};margin-right:6px"></span>${l.name}</span><span>${fmt(p[1], 1, true)}%</span></div>`).join(""));
+    }).on("mouseleave", () => { cross.style("display", "none"); hideTip(); });
+  }
+  draw();
+}
+
+function renderStats(D, S) {
+  const t = d3.select("#statsTable");
+  t.append("tr").html(`<th>Strategy</th><th>Asset class</th><th>Sample</th><th>Sharpe</th><th>Benchmark Sharpe</th>
+    <th>Ann. vol</th><th>Max DD</th><th>Skew</th><th>Hit rate</th>`);
+  S.forEach(s => {
+    const st = s.stats, b = s.benchmark;
+    t.append("tr").html(`<td><span class="dot" style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${s.color};margin-right:8px"></span>
+      <a href="${s.repo}" target="_blank" style="color:inherit">${s.name}</a></td><td>${s.asset_class}</td>
+      <td class="num">${st.start} – ${st.end}</td><td class="num"><b>${fmt(st.sharpe)}</b></td>
+      <td class="num" title="${b ? b.name : ""}">${b ? fmt(b.stats.sharpe) : "–"}</td><td class="num">${fmt(st.ann_vol_pct, 1)}%</td>
+      <td class="num">${fmt(st.max_dd_pct, 1)}%</td><td class="num">${fmt(st.skew, 2, true)}</td><td class="num">${fmt(st.hit_rate_pct, 0)}%</td>`);
+  });
+  if (D.portfolio) { const st = D.portfolio.stats;
+    t.append("tr").html(`<td><b>Equal-risk portfolio</b></td><td>Multi</td><td class="num">${st.start} – ${st.end}</td>
+      <td class="num"><b>${fmt(st.sharpe)}</b></td><td class="num">–</td><td class="num">${fmt(st.ann_vol_pct, 1)}%</td>
+      <td class="num">${fmt(st.max_dd_pct, 1)}%</td><td class="num">${fmt(st.skew, 2, true)}</td><td class="num">${fmt(st.hit_rate_pct, 0)}%</td>`); }
+}
+
+function renderEpisodes(D, S) {
+  const eps = Object.keys(S[0]?.episodes || {});
+  const cols = [...S.map(s => ({n: s.name, e: s.episodes})), ...(D.portfolio ? [{n: "Portfolio", e: D.portfolio.episodes}] : [])];
+  const c = d3.scaleLinear().domain([-8, 0, 8]).range([css("--div-pos"), css("--div-mid"), css("--good")]).clamp(true);
+  const t = d3.select("#episodes");
+  t.append("tr").html(`<th>Episode</th>` + cols.map(c => `<th style="white-space:normal;min-width:70px">${c.n}</th>`).join(""));
+  eps.forEach(ep => t.append("tr").html(`<td style="text-align:left">${ep}</td>` + cols.map(col => {
+    const v = col.e[ep]; return `<td style="background:${v == null ? "transparent" : c(v)}">${fmt(v, 1, true)}</td>`; }).join("")));
+}
+
+function renderCorr(D, S) {
+  const C = D.correlation; if (!C) return;
+  const n = C.ids.length, cell = 46, L = 175, W = L + n * cell + 4, H = n * cell + 4;
+  const svg = d3.select("#corr").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  const col = d3.scaleLinear().domain([-1, 0, 1]).range([css("--div-neg"), css("--div-mid"), css("--div-pos")]);
+  C.matrix.forEach((row, i) => {
+    svg.append("text").attr("x", L - 8).attr("y", i * cell + cell / 2 + 4).attr("text-anchor", "end")
+      .attr("fill", css("--text-secondary")).attr("font-size", 11).text(C.names[i]);
+    row.forEach((v, j) => {
+      const g = svg.append("g").attr("transform", `translate(${L + j * cell},${i * cell})`);
+      g.append("rect").attr("width", cell - 2).attr("height", cell - 2).attr("rx", 4).attr("fill", col(v ?? 0))
+        .on("mousemove", ev => showTip(ev, `<div class="t">${C.names[i]} × ${C.names[j]}</div><div class="r"><span>Correlation</span><span>${fmt(v)}</span></div>`))
+        .on("mouseleave", hideTip);
+      g.append("text").attr("x", (cell - 2) / 2).attr("y", (cell - 2) / 2 + 4).attr("text-anchor", "middle").attr("pointer-events", "none")
+        .attr("fill", css("--text-primary")).attr("font-size", 11).attr("font-family", "var(--mono)").text(fmt(v, 2));
+    });
+  });
+}
+
+function renderTrack(D, byId) {
+  const T = D.track_record;
+  const liveMonths = Math.max(0, ...Object.values(T.live).map(v => v.months));
+  d3.select("#liveHead").html(`<b>Live since ${T.live_since}</b> <span class="note">· ${liveMonths} out-of-sample month(s) so far · ${T.log.length} logged signals</span>`);
+  const t = d3.select("#trackTable");
+  t.append("tr").html("<th>Logged on</th><th style='text-align:left'>Strategy</th><th>Signal month</th><th>Position</th><th style='text-align:left'>Call</th>");
+  T.log.slice().reverse().slice(0, 25).forEach(e => t.append("tr").html(`<td class="num">${e.logged_on}</td>
+    <td style="text-align:left">${byId[e.strategy]?.name ?? e.strategy}</td><td class="num">${e.signal_month}</td><td class="num">${fmt(e.position, 2, true)}</td>
+    <td style="text-align:left">${e.headline ?? ""}</td>`));
+}
+</script>
+</body>
+</html>
