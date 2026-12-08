@@ -146,6 +146,12 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     <table id="statsTable"></table>
   </div>
 
+  <h2>Consistency over time</h2>
+  <div class="panel">
+    <div class="row"><b>Rolling 3-year Sharpe ratio</b><span class="note">36-month window · above zero = the strategy was adding value in that period</span></div>
+    <div id="rolling"></div>
+  </div>
+
   <h2>Policy rules vs. market pricing</h2>
   <div class="grid2 even">
     <div class="panel"><div class="row"><b>Federal Reserve</b><span class="note">%, monthly</span></div><div id="ruleUS"></div></div>
@@ -163,9 +169,6 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     <div class="panel"><div class="row"><b>G10 carry ranking</b><span class="note">3-month interest rate · colour = current weight</span></div>
       <div id="carryRank"></div></div>
   </div>
-
-  <h2>Today's signals</h2>
-  <div class="cards" id="cards"></div>
 
   <h2>Risk</h2>
   <div class="panel">
@@ -197,12 +200,6 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     </div>
   </div>
 
-  <h2>Consistency over time</h2>
-  <div class="panel">
-    <div class="row"><b>Rolling 3-year Sharpe ratio</b><span class="note">36-month window · above zero = the strategy was adding value in that period</span></div>
-    <div id="rolling"></div>
-  </div>
-
   <h2>Position history</h2>
   <div class="panel" style="overflow-x:auto">
     <div class="row"><span class="note">Monthly position of each strategy over the last 15 years · blue = long, red = short, intensity = size</span></div>
@@ -225,6 +222,10 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     </div>
     <div id="errs"></div>
   </div>
+
+  <h2>Today's signals</h2>
+  <div class="cards" id="cards" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
+
 </div>
 <div class="tip" id="tip"></div>
 
