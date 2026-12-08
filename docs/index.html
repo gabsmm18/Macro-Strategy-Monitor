@@ -25,6 +25,7 @@ header { display: flex; justify-content: space-between; align-items: flex-end; g
   border-bottom: 1px solid var(--line); padding-bottom: 18px; }
 h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
 h1 span { color: var(--text-secondary); font-weight: 400; }
+.sub a { color: var(--text-primary); }
 .sub { color: var(--text-secondary); margin-top: 6px; max-width: 760px; font-size: 15px; }
 .meta { font-family: var(--mono); font-size: 12px; color: var(--text-muted); text-align: right; }
 .meta a { color: var(--text-secondary); }
@@ -35,6 +36,8 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .kpi { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
 .kpi .v { font-family: var(--mono); font-size: 26px; font-weight: 600; }
 .kpi .l { color: var(--text-secondary); font-size: 12px; }
+.kpi .x { color: var(--text-secondary); font-size: 11px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); line-height: 1.6; }
+.kpi .x b { font-family: var(--mono); color: var(--text-primary); font-weight: 600; }
 .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
 .grid2.even { grid-template-columns: 1fr 1fr; }
@@ -107,8 +110,8 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     <div>
       <h1>Macro Strategy Monitor <span>· Mattia Mariani</span></h1>
       <div class="sub" id="intro">Five systematic macro strategies across rates and FX, combined in one equal-risk portfolio.
-        Each strategy is open source, built on monetary-policy fundamentals, and updated automatically every week from FRED,
-        the ECB Data Portal and Statistics Denmark.</div>
+        Each strategy is built on monetary-policy fundamentals and updated automatically every week from FRED, the ECB Data Portal
+        and Statistics Denmark. The code of every strategy is open source on <a href="https://github.com/gabsmm18" target="_blank">GitHub</a>.</div>
     </div>
     <div class="meta" id="meta"></div>
   </header>
@@ -209,6 +212,9 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
   <h2>How each strategy works</h2>
   <div class="cards" id="how" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
 
+  <h2>Today's signals</h2>
+  <div class="cards" id="cards" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
+
   <h2>How this page runs on GitHub</h2>
   <div class="panel pipeline">
     <div class="steps">
@@ -222,9 +228,6 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     </div>
     <div id="errs"></div>
   </div>
-
-  <h2>Today's signals</h2>
-  <div class="cards" id="cards" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
 
 </div>
 <div class="tip" id="tip"></div>
@@ -265,18 +268,24 @@ function render(D, world) {
   const srs = S.map(s => s.stats.sharpe).filter(v => v != null);
   if (srs.length && D.portfolio) d3.select("#intro").html(`Five systematic macro strategies across rates and FX, combined in one equal-risk portfolio.
     Individually they earn Sharpe ratios between ${fmt(d3.min(srs), 1)} and ${fmt(d3.max(srs), 1)}; because their returns are almost
-    uncorrelated, together they reach ${fmt(D.portfolio.stats.sharpe, 1)}. Each strategy is open source, built on monetary-policy
-    fundamentals, and updated automatically every week from FRED, the ECB Data Portal and Statistics Denmark.`);
+    uncorrelated, together they reach ${fmt(D.portfolio.stats.sharpe, 1)}. Each strategy is built on monetary-policy fundamentals and updated
+    automatically every week from FRED, the ECB Data Portal and Statistics Denmark. The code of every strategy is open source on
+    <a href="https://github.com/gabsmm18" target="_blank">GitHub</a>.`);
   const P = D.portfolio;
   const kp = [
     [fmt(P?.stats.sharpe), "Portfolio Sharpe ratio"],
     [fmt(P?.avg_single_sharpe), "Average single-strategy Sharpe"],
-    [fmt(P?.stats.max_dd_pct, 1) + "%", "Portfolio max drawdown"],
+    [fmt(P?.stats.max_dd_pct, 1) + "%", "Portfolio max drawdown (monthly data, peak to trough)", (() => {
+      if (!P) return "";
+      const r = P.series.cum.map((v, i) => v == null ? null : i === 0 ? v : v - (P.series.cum[i - 1] ?? 0));
+      let bi = 0, wi = 0; r.forEach((v, i) => { if (v != null && v > r[bi]) bi = i; if (v != null && v < r[wi]) wi = i; });
+      return `Max monthly spike <b>${fmt(r[bi], 1, true)}%</b> (${P.series.dates[bi]})<br>Worst month <b>${fmt(r[wi], 1, true)}%</b> (${P.series.dates[wi]})`;
+    })()],
     [fmt(avgCorr(D.correlation), 2, true), "Average correlation between strategies"],
     [S.length, "Live strategies"],
   ];
   d3.select("#kpis").selectAll("div").data(kp).join("div").attr("class", "kpi")
-    .html(d => `<div class="v">${d[0]}</div><div class="l">${d[1]}</div>`);
+    .html(d => `<div class="v">${d[0]}</div><div class="l">${d[1]}</div>${d[2] ? `<div class="x">${d[2]}</div>` : ""}`);
 
   renderMap(D, world, byId);
   renderCards(S);
@@ -443,7 +452,7 @@ function renderCards(S) {
       `<dt>${k}</dt><dd>${v == null ? "–" : (typeof v === "number" ? (s.id === "fx_carry" ? fmt(v, 2, true) : fmt(v, k.includes("bp") ? 0 : 2)) : v)}</dd>`).join("");
     return `<div class="tag">${s.asset_class} · as of ${s.signal.as_of}</div>
       <div class="name"><span class="dot" style="background:${s.color}"></span>${s.name}</div>
-      <div class="head">${s.signal.headline}</div><div class="posbar">${bar}</div>
+      <div class="head">${(s.signal.headline || "").charAt(0).toUpperCase() + (s.signal.headline || "").slice(1)}</div><div class="posbar">${bar}</div>
       <dl>${dl}</dl><div class="cm">${s.signal.comment}</div>
       <div style="margin-top:8px"><a href="${s.repo}" target="_blank">Code & methodology ↗</a></div>`;
   });
