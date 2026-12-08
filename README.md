@@ -51,4 +51,3 @@ GitHub Action (weekly)
 2. Settings → Pages → *Deploy from a branch* → `main` / `docs`.
 3. Actions → *Update monitor* → **Run workflow** (the first run creates the data; afterwards it runs every Monday).
 
-*Research project, not investment advice. Backtest results are hypothetical.*
