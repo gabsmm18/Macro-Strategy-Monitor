@@ -29,6 +29,9 @@ h1 span { color: var(--text-secondary); font-weight: 400; }
 .sub { color: var(--text-secondary); margin-top: 6px; max-width: 760px; font-size: 15px; }
 .meta { font-family: var(--mono); font-size: 12px; color: var(--text-muted); text-align: right; }
 .meta a { color: var(--text-secondary); }
+.meta a.fs-btn { display: inline-block; margin-top: 10px; padding: 9px 16px; border-radius: 8px; background: var(--series-1);
+  color: #fff; font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; text-decoration: none; }
+.meta a.fs-btn:hover { filter: brightness(1.1); }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary);
   margin: 36px 0 12px; font-weight: 600; }
 .note { color: var(--text-muted); font-size: 12px; }
@@ -322,7 +325,7 @@ function render(D, world) {
   // ---------- header + KPIs
   d3.select("#meta").html(`Updated ${D.generated_at}<br><a href="https://github.com/gabsmm18" target="_blank">github.com/gabsmm18</a><br>
     <a href="mailto:mattia.mariani02@gmail.com">mattia.mariani02@gmail.com</a><br>
-    <a href="factsheet.pdf" target="_blank">↓ Factsheet (PDF)</a>`);
+    <a class="fs-btn" href="factsheet.pdf" target="_blank">↓ Download factsheet (PDF)</a>`);
   const srs = S.map(s => s.stats.sharpe).filter(v => v != null);
   if (srs.length && D.portfolio) d3.select("#intro").html(`Five systematic macro strategies across rates and FX, combined in one equal-risk portfolio.
     Individually they earn Sharpe ratios between ${fmt(d3.min(srs), 1)} and ${fmt(d3.max(srs), 1)}; because their returns are almost
@@ -878,7 +881,7 @@ function renderPositions(S) {
 function renderCommentary(D) {
   const C = D.commentary, el = d3.select("#commentary");
   if (!C) { el.html('<span class="note">No commentary yet.</span>'); return; }
-  el.html(`<div class="row"><b>Weekly note · ${C.date}</b><span class="note">generated automatically from the latest data</span></div>` +
+  el.html(`<div class="row"><b>Weekly note · ${C.date}</b></div>` +
     C.lines.map(l => `<p>${l}</p>`).join("") +
     ((D.commentary_archive || []).length ? `<details><summary>Previous weeks (${D.commentary_archive.length})</summary>` +
       D.commentary_archive.map(a => `<div class="arch"><b>${a.date}</b>${a.lines.map(l => `<p>${l}</p>`).join("")}</div>`).join("") + `</details>` : ""));
