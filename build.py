@@ -97,6 +97,7 @@ def taylor_us():
     pos = out["positions"]["Market gap"].loc[t]
     return {
         "returns": ret, "benchmark": bench, "benchmark_name": "Long 10y Treasury",
+        "positions": to_period(out["positions"]["Market gap"]),
         "signal": {
             "as_of": str(t), "position": num(pos),
             "headline": f"{'Long' if pos > 0 else 'Short'} 10y Treasuries ({pos:+.2f})" if abs(pos) > 0.01 else "Flat",
@@ -127,7 +128,9 @@ def fx_carry():
         "fx_book": book,
         "signal": {
             "as_of": cur.attrs.get("as_of"), "position": num(sum(abs(b["weight"] or 0) for b in book)),
-            "headline": f"Long {', '.join(longs) or '-'} / short {', '.join(shorts) or '-'} vs USD",
+            "headline": (" / ".join(x for x in [f"Long {', '.join(longs)}" if longs else "",
+                                                f"short {', '.join(shorts)}" if shorts else ""] if x) + " vs USD")
+                        if (longs or shorts) else "Flat",
             "metrics": {b["ccy"]: b["weight"] for b in book},
             "comment": "Top-3 vs bottom-3 G10 carry, each leg kept only if its 3-month momentum agrees.",
         },
@@ -144,6 +147,7 @@ def mortgage_spread():
     pos, z, carry = sig.loc[t, "position"], sig.loc[t, "zscore"], hedged["carry"].loc[t]
     return {
         "returns": ret, "benchmark": bench, "benchmark_name": "Unhedged mortgage-government spread",
+        "positions": to_period(sig["position"]),
         "signal": {
             "as_of": str(t), "position": num(pos),
             "headline": f"Long Danish mortgage bonds vs beta-hedged government ({pos:.2f}x)",
@@ -167,15 +171,18 @@ def fed_ecb_strategies():
                  "policy_rate": num(df.loc[t, f"{c}_policy"]), "y2": num(df.loc[t, f"{c}_y2"]),
                  "taylor": num(sig.loc[t, f"{c}_taylor"]), "market_gap": num(sig.loc[t, f"{c}_market_gap"]),
                  "policy_gap": num(sig.loc[t, f"{c}_policy_gap"]),
-                 "history": {"dates": [str(i) for i in sig.index[-120:]],
-                             "taylor": [num(v) for v in sig[f"{c}_taylor"].iloc[-120:]],
-                             "policy": [num(v) for v in df[f"{c}_policy"].reindex(sig.index).iloc[-120:]],
-                             "y2": [num(v) for v in df[f"{c}_y2"].reindex(sig.index).iloc[-120:]]}}
+                 "history": {"dates": [str(i) for i in sig.index],
+                             "taylor": [num(v) for v in sig[f"{c}_taylor"]],
+                             "taylor_raw": [num(v) for v in sig[f"{c}_taylor_raw"]],
+                             "policy": [num(v) for v in df[f"{c}_policy"].reindex(sig.index)],
+                             "y2": [num(v) for v in df[f"{c}_y2"].reindex(sig.index)]}}
     ea_gap, d = sig.loc[t, "ea_market_gap"], sig.loc[t, "divergence"]
-    ea_pos, d_pos = fe.position(sig["ea_market_gap"]).loc[t], fe.position(sig["divergence"]).loc[t]
+    ea_pos_s, d_pos_s = fe.position(sig["ea_market_gap"]), fe.position(sig["divergence"])
+    ea_pos, d_pos = ea_pos_s.loc[t], d_pos_s.loc[t]
     euro = {
         "returns": to_period(rets["EUR 2y: market gap"]),
         "benchmark": to_period(rets["EUR 2y: long (benchmark)"]), "benchmark_name": "Long EUR 2y",
+        "positions": to_period(ea_pos_s),
         "signal": {"as_of": str(t), "position": num(ea_pos),
                    "headline": f"{'Long' if ea_pos > 0 else 'Short'} EUR 2y ({ea_pos:+.2f})",
                    "metrics": {"ECB rate (%)": cb["ea"]["policy_rate"], "EUR 2y (%)": cb["ea"]["y2"],
@@ -186,6 +193,7 @@ def fed_ecb_strategies():
     div = {
         "returns": to_period(rets["Divergence: US vs EUR 2y spread"]),
         "benchmark": None, "benchmark_name": None,
+        "positions": to_period(d_pos_s),
         "signal": {"as_of": str(t), "position": num(d_pos),
                    "headline": (f"Long US 2y vs EUR 2y ({d_pos:+.2f})" if d_pos > 0 else f"Long EUR 2y vs US 2y ({d_pos:+.2f})"),
                    "metrics": {"US gap (pp)": cb["us"]["market_gap"], "Euro gap (pp)": cb["ea"]["market_gap"],
@@ -209,7 +217,7 @@ def krone_monitor():
             "reading": ("Appreciation pressure: a unilateral cut becomes more likely." if e > 1
                         else "Depreciation pressure: a unilateral hike becomes more likely." if e < -1
                         else "No significant pressure on the peg."),
-            "history": {"dates": [str(i) for i in emp.index[-120:]], "emp": [num(v) for v in emp["emp"].iloc[-120:]]}}
+            "history": {"dates": [str(i) for i in emp.index], "emp": [num(v) for v in emp["emp"]]}}
 
 
 STRATEGY_META = [
@@ -288,6 +296,9 @@ def main():
             b = res["benchmark"].reindex(r.index).dropna()
             entry["benchmark"] = {"name": res["benchmark_name"], "stats": stats(b),
                                   "cum": [num(v * 100) for v in scaled(b).reindex(r.index).fillna(0).cumsum()]}
+        if res.get("positions") is not None:
+            ps = res["positions"].dropna().iloc[-180:]
+            entry["positions"] = {"dates": [str(i) for i in ps.index], "values": [num(v) for v in ps]}
         if "fx_book" in res:
             entry["fx_book"] = res["fx_book"]
         strategies.append(entry)
