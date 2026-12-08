@@ -35,12 +35,18 @@ h1 span { color: var(--text-secondary); font-weight: 400; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary);
   margin: 36px 0 12px; font-weight: 600; }
 .note { color: var(--text-muted); font-size: 12px; }
-.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; }
-.kpi { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
-.kpi .v { font-family: var(--mono); font-size: 26px; font-weight: 600; }
-.kpi .l { color: var(--text-secondary); font-size: 12px; }
-.kpi .x { color: var(--text-secondary); font-size: 11px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); line-height: 1.6; }
-.kpi .x b { font-family: var(--mono); color: var(--text-primary); font-weight: 600; }
+.kpis { margin-top: 6px; border-bottom: 1px solid var(--line); }
+.kf-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 8px 0; font-size: 12px; color: var(--text-muted); border-bottom: 1px solid var(--line); }
+.kf-head span:first-child { color: var(--text-primary); font-weight: 600; }
+.kf-row { display: grid; grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 900px) { .kf-row { grid-template-columns: repeat(2, 1fr); } }
+.kf { padding: 16px 20px 18px; border-left: 1px solid var(--line); }
+.kf:first-child { border-left: 0; padding-left: 0; }
+.kf-k { font-size: 13px; color: var(--text-secondary); }
+.kf-v { font-size: 34px; font-weight: 300; letter-spacing: -0.02em; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.kf-v small { font-size: 18px; color: var(--text-secondary); margin-left: 2px; }
+.kf-v .arr { color: var(--text-muted); font-size: 22px; margin: 0 8px; vertical-align: 4px; }
+.kf-d { font-size: 12px; color: var(--text-muted); line-height: 1.6; }
 .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
 .grid2.even { grid-template-columns: 1fr 1fr; }
@@ -383,21 +389,25 @@ function render(D, world) {
     automatically every week from FRED, the ECB Data Portal and Statistics Denmark. The code of every strategy is open source on
     <a href="https://github.com/gabsmm18" target="_blank">GitHub</a>.`);
   const P = D.portfolio;
+  const ym = d => { const m = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]; return d ? m[+d.slice(5, 7) - 1] + " " + d.slice(0, 4) : ""; };
+  let best = "", worst = "";
+  if (P) {
+    const r = P.series.cum.map((v, i) => v == null ? null : i === 0 ? v : v - (P.series.cum[i - 1] ?? 0));
+    let bi = 0, wi = 0; r.forEach((v, i) => { if (v != null && v > r[bi]) bi = i; if (v != null && v < r[wi]) wi = i; });
+    best = `${fmt(r[bi], 1, true)}% (${ym(P.series.dates[bi])})`; worst = `${fmt(r[wi], 1, true)}% (${ym(P.series.dates[wi])})`;
+  }
   const kp = [
-    [fmt(P?.stats.sharpe), "Portfolio Sharpe ratio (ex-ante volatility targeting)",
-      P ? `Sortino <b>${fmt(P.stats.sortino)}</b> · Calmar <b>${fmt(P.stats.calmar)}</b><br>Equity beta <b>${fmt(D.traditional?.portfolio_equity_beta)}</b>` : ""],
-    [fmt(P?.avg_single_sharpe), "Average single-strategy Sharpe"],
-    [fmt(P?.stats.max_dd_pct, 1) + "%", "Portfolio max drawdown (monthly data, peak to trough)", (() => {
-      if (!P) return "";
-      const r = P.series.cum.map((v, i) => v == null ? null : i === 0 ? v : v - (P.series.cum[i - 1] ?? 0));
-      let bi = 0, wi = 0; r.forEach((v, i) => { if (v != null && v > r[bi]) bi = i; if (v != null && v < r[wi]) wi = i; });
-      return `Max monthly spike <b>${fmt(r[bi], 1, true)}%</b> (${P.series.dates[bi]})<br>Worst month <b>${fmt(r[wi], 1, true)}%</b> (${P.series.dates[wi]})`;
-    })()],
-    [fmt(avgCorr(D.correlation), 2, true), "Average correlation between strategies"],
-    [S.length, "Live strategies"],
+    {k: "Sharpe ratio", v: fmt(P?.stats.sharpe), u: "",
+     d: `Sortino ${fmt(P?.stats.sortino)} · Calmar ${fmt(P?.stats.calmar)}`},
+    {k: "Diversification", v: `${fmt(P?.avg_single_sharpe)}<span class="arr">→</span>${fmt(P?.stats.sharpe)}`, u: "",
+     d: `Average strategy Sharpe vs. the ${S.length}-strategy portfolio`},
+    {k: "Max drawdown", v: fmt(P?.stats.max_dd_pct, 1), u: "%",
+     d: `Best month ${best}<br>Worst month ${worst}`},
+    {k: "Correlation", v: fmt(avgCorr(D.correlation), 2, true), u: "",
+     d: `Average between strategies<br>Beta to equities ${fmt(D.traditional?.portfolio_equity_beta, 2, true)}`},
   ];
-  d3.select("#kpis").selectAll("div").data(kp).join("div").attr("class", "kpi")
-    .html(d => `<div class="v">${d[0]}</div><div class="l">${d[1]}</div>${d[2] ? `<div class="x">${d[2]}</div>` : ""}`);
+  d3.select("#kpis").html(`<div class="kf-head"><span>Key figures</span><span>Equal-risk portfolio · ex-ante volatility targeting · monthly data${P ? ` · ${P.stats.start.slice(0, 4)}–${P.stats.end.slice(0, 4)}` : ""}</span></div>
+    <div class="kf-row">${kp.map(x => `<div class="kf"><div class="kf-k">${x.k}</div><div class="kf-v">${x.v}<small>${x.u}</small></div><div class="kf-d">${x.d}</div></div>`).join("")}</div>`);
 
   renderMap(D, world, byId);
   renderCards(S);
