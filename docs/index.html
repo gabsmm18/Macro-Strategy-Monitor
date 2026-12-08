@@ -37,7 +37,12 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .kpi .l { color: var(--text-secondary); font-size: 12px; }
 .panel { background: var(--surface-1); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
 .grid2 { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; }
-@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.grid2.even { grid-template-columns: 1fr 1fr; }
+@media (max-width: 900px) { .grid2, .grid2.even { grid-template-columns: 1fr; } }
+.kv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+.kv div { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; }
+.kv b { display: block; font-family: var(--mono); font-size: 15px; }
+.kv span { color: var(--text-secondary); font-size: 11px; }
 .toggle { display: inline-flex; background: var(--surface-2); border-radius: 8px; padding: 3px; gap: 2px; }
 .toggle button { background: none; border: 0; color: var(--text-secondary); padding: 6px 12px; border-radius: 6px;
   cursor: pointer; font: inherit; font-size: 13px; }
@@ -83,6 +88,15 @@ td.num, .mono { font-family: var(--mono); }
 .gridl line { stroke: var(--line); stroke-opacity: 0.6; }
 .heat td { text-align: center; font-family: var(--mono); }
 .pill { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--surface-2); }
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.step { position: relative; padding-left: 40px; }
+.step .n { position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2);
+  border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-family: var(--mono); font-size: 13px; }
+.step p { color: var(--text-secondary); font-size: 13px; margin: 4px 0 0; }
+.step a, .how a { color: var(--text-primary); }
+.how h4 { margin: 10px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-weight: 600; }
+.how p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.how .res { color: var(--text-primary); font-family: var(--mono); font-size: 12px; }
 footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
 .err { color: var(--bad); font-size: 12px; }
 </style>
@@ -93,7 +107,7 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     <div>
       <h1>Macro Strategy Monitor <span>· Mattia Mariani</span></h1>
       <div class="sub">Systematic rates and FX strategies built on monetary-policy fundamentals. Signals are recomputed
-        automatically every week from FRED, the ECB Data Portal and Statistics Denmark, and logged ex ante.</div>
+        automatically every week from FRED, the ECB Data Portal and Statistics Denmark.</div>
     </div>
     <div class="meta" id="meta"></div>
   </header>
@@ -119,6 +133,24 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
   <h2>Today's signals</h2>
   <div class="cards" id="cards"></div>
 
+  <h2>Policy rules vs. market pricing</h2>
+  <div class="grid2 even">
+    <div class="panel"><div class="row"><b>Federal Reserve</b><span class="note">%, monthly</span></div><div id="ruleUS"></div></div>
+    <div class="panel"><div class="row"><b>European Central Bank</b><span class="note">%, monthly</span></div><div id="ruleEA"></div></div>
+  </div>
+  <div class="panel" style="margin-top:16px">
+    <div class="row"><b>Taylor gaps and policy divergence</b><span class="note">pp · 2-year yield minus rule; divergence = US gap − euro gap</span></div>
+    <div id="gaps"></div>
+  </div>
+
+  <h2>Pressure and carry</h2>
+  <div class="grid2 even">
+    <div class="panel"><div class="row"><b>Krone peg: exchange-market pressure</b><span class="note">z-score · beyond ±1 = significant pressure</span></div>
+      <div id="emp"></div><div class="note" id="empNote"></div></div>
+    <div class="panel"><div class="row"><b>G10 carry ranking</b><span class="note">3-month interest rate · colour = current weight</span></div>
+      <div id="carryRank"></div></div>
+  </div>
+
   <h2>Performance</h2>
   <div class="panel">
     <div class="row">
@@ -134,6 +166,25 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     <table id="statsTable"></table>
   </div>
 
+  <h2>Risk</h2>
+  <div class="panel">
+    <div class="row"><b>Drawdowns</b><span class="note">% below the previous peak, at 5% volatility</span></div>
+    <div id="dd"></div>
+  </div>
+  <div class="grid2 even" style="margin-top:16px">
+    <div class="panel"><div class="row"><b>Monthly return distribution · portfolio</b><span class="note">% per month</span></div>
+      <div id="hist"></div><div class="kv" id="histStats"></div></div>
+    <div class="panel"><div class="row"><b>Risk and return profile</b><span class="note">annualised, full sample, original scale</span></div>
+      <div id="scatter"></div></div>
+  </div>
+
+  <h2>Calendar-year returns</h2>
+  <div class="panel" style="overflow-x:auto">
+    <div class="row"><span class="note">% per year at 5% volatility · hover for values</span></div>
+    <div id="years"></div>
+  </div>
+
+  <h2>Regimes and diversification</h2>
   <div class="grid2" style="margin-top:16px">
     <div class="panel" style="overflow-x:auto">
       <div class="row"><b>Stress episodes</b><span class="note">cumulative return, % (at <span class="tv2"></span>% vol)</span></div>
@@ -145,20 +196,34 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     </div>
   </div>
 
-  <h2>Live track record</h2>
-  <div class="panel" style="overflow-x:auto">
-    <div class="row"><div id="liveHead"></div></div>
-    <table id="trackTable"></table>
-    <div class="note" style="margin-top:8px">Each signal is written to <span class="mono">track_record.json</span> when it is computed and
-      committed to the public repository, so its timestamp is verifiable in the git history. Results after the live date are
-      genuinely out of sample.</div>
+  <h2>Consistency over time</h2>
+  <div class="panel">
+    <div class="row"><b>Rolling 3-year Sharpe ratio</b><span class="note">36-month window · above zero = the strategy was adding value in that period</span></div>
+    <div id="rolling"></div>
   </div>
 
-  <footer>
-    Research project, not investment advice. Backtest results are hypothetical and do not represent actual trading.
-    Code and methodology: <a id="repoLink" href="https://github.com/gabsmm18/macro-strategy-monitor">github.com/gabsmm18/macro-strategy-monitor</a>.
+  <h2>Position history</h2>
+  <div class="panel" style="overflow-x:auto">
+    <div class="row"><span class="note">Monthly position of each strategy over the last 15 years · blue = long, red = short, intensity = size</span></div>
+    <div id="posHist"></div>
+  </div>
+
+  <h2>How each strategy works</h2>
+  <div class="cards" id="how" style="grid-template-columns:repeat(auto-fit,minmax(210px,1fr))"></div>
+
+  <h2>How this page runs on GitHub</h2>
+  <div class="panel pipeline">
+    <div class="steps">
+      <div class="step"><div class="n">1</div><b>Research repositories</b><p>Each strategy lives in its own public repository on
+        <a href="https://github.com/gabsmm18" target="_blank">github.com/gabsmm18</a>, with a Colab notebook, the Python library, the methodology and the full backtest.</p></div>
+      <div class="step"><div class="n">2</div><b>Weekly automation</b><p>Every Monday a GitHub Action in
+        <a href="https://github.com/gabsmm18/Macro-Strategy-Monitor" target="_blank">Macro-Strategy-Monitor</a> runs the same libraries on fresh data from FRED, the ECB Data Portal and Statistics Denmark.</p></div>
+      <div class="step"><div class="n">3</div><b>Signals and statistics</b><p>The run recomputes positions, returns, correlations and the central-bank map, and saves them in
+        <a href="data.json">data.json</a>. Macro data are lagged to their release dates, so no signal uses information that was not yet published.</p></div>
+      <div class="step"><div class="n">4</div><b>Live page</b><p>GitHub Pages serves this dashboard, built with D3.js, straight from the repository. Nothing is updated by hand.</p></div>
+    </div>
     <div id="errs"></div>
-  </footer>
+  </div>
 </div>
 <div class="tip" id="tip"></div>
 
@@ -193,14 +258,13 @@ function render(D, world) {
   document.querySelectorAll("#tv,.tv2").forEach(e => e.textContent = D.target_vol_pct);
 
   // ---------- header + KPIs
-  d3.select("#meta").html(`Updated ${D.generated_at}<br>Live since ${D.track_record.live_since}<br>
-    <a href="data.json">data.json</a> · <a href="track_record.json">track_record.json</a>`);
+  d3.select("#meta").html(`Updated ${D.generated_at}<br><a href="https://github.com/gabsmm18" target="_blank">github.com/gabsmm18</a>`);
   const P = D.portfolio;
   const kp = [
     [fmt(P?.stats.sharpe), "Portfolio Sharpe ratio"],
     [fmt(P?.avg_single_sharpe), "Average single-strategy Sharpe"],
     [fmt(P?.stats.max_dd_pct, 1) + "%", "Portfolio max drawdown"],
-    [fmt(P?.episodes?.["2022 hiking cycle"], 1, true) + "%", "Portfolio in 2022"],
+    [fmt(avgCorr(D.correlation), 2, true), "Average correlation between strategies"],
     [S.length, "Live strategies"],
   ];
   d3.select("#kpis").selectAll("div").data(kp).join("div").attr("class", "kpi")
@@ -212,7 +276,15 @@ function render(D, world) {
   renderStats(D, S);
   renderEpisodes(D, S);
   renderCorr(D, S);
-  renderTrack(D, byId);
+  renderRolling(D, S);
+  renderRules(D);
+  renderPressure(D, byId);
+  renderDrawdowns(D, S);
+  renderHist(D);
+  renderScatter(D, S);
+  renderYears(D, S);
+  renderPositions(S);
+  renderHow(S);
   if (Object.keys(D.errors || {}).length)
     d3.select("#errs").html("Data issues in the last run: " + Object.entries(D.errors).map(([k, v]) => `${k} (${v})`).join("; "))
       .attr("class", "err");
@@ -474,15 +546,264 @@ function renderCorr(D, S) {
   });
 }
 
-function renderTrack(D, byId) {
-  const T = D.track_record;
-  const liveMonths = Math.max(0, ...Object.values(T.live).map(v => v.months));
-  d3.select("#liveHead").html(`<b>Live since ${T.live_since}</b> <span class="note">· ${liveMonths} out-of-sample month(s) so far · ${T.log.length} logged signals</span>`);
-  const t = d3.select("#trackTable");
-  t.append("tr").html("<th>Logged on</th><th style='text-align:left'>Strategy</th><th>Signal month</th><th>Position</th><th style='text-align:left'>Call</th>");
-  T.log.slice().reverse().slice(0, 25).forEach(e => t.append("tr").html(`<td class="num">${e.logged_on}</td>
-    <td style="text-align:left">${byId[e.strategy]?.name ?? e.strategy}</td><td class="num">${e.signal_month}</td><td class="num">${fmt(e.position, 2, true)}</td>
-    <td style="text-align:left">${e.headline ?? ""}</td>`));
+function avgCorr(C) {
+  if (!C) return null; let t = 0, n = 0;
+  C.matrix.forEach((row, i) => row.forEach((v, j) => { if (j > i && v != null) { t += v; n++; } }));
+  return n ? t / n : null;
+}
+
+function rollingSharpe(dates, cum, win = 36) {
+  const r = cum.map((v, i) => i === 0 ? v : v - cum[i - 1]);
+  const out = [];
+  for (let i = win - 1; i < r.length; i++) {
+    const w = r.slice(i - win + 1, i + 1).filter(v => v != null);
+    const m = d3.mean(w), sd = d3.deviation(w);
+    out.push([dates[i], sd > 0 ? m / sd * Math.sqrt(12) : null]);
+  }
+  return out;
+}
+
+function renderRolling(D, S) {
+  const lines = S.map(s => ({name: s.name, color: s.color, w: 1.5, pts: rollingSharpe(s.series.dates, s.series.cum)}));
+  if (D.portfolio) lines.push({name: "Equal-risk portfolio", color: css("--portfolio"), w: 3,
+    pts: rollingSharpe(D.portfolio.series.dates, D.portfolio.series.cum)});
+  const W = 1180, H = 300, m = {t: 10, r: 20, b: 26, l: 40};
+  const toDate = s => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, 1);
+  const all = lines.flatMap(l => l.pts.filter(p => p[1] != null).map(p => [toDate(p[0]), p[1]]));
+  const x = d3.scaleTime().domain(d3.extent(all, p => p[0])).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([Math.max(-3, d3.min(all, p => p[1])), Math.min(4, d3.max(all, p => p[1]))]).nice().range([H - m.b, m.t]).clamp(true);
+  const svg = d3.select("#rolling").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "gridl").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickSize(-(W - m.l - m.r)).tickFormat("")).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6)).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(8));
+  svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(0)).attr("y2", y(0)).attr("stroke", css("--text-muted"));
+  lines.forEach(l => svg.append("path").datum(l.pts.filter(p => p[1] != null)).attr("fill", "none").attr("stroke", l.color)
+    .attr("stroke-width", l.w).attr("opacity", l.w > 2 ? 1 : 0.75).attr("d", d3.line().x(p => x(toDate(p[0]))).y(p => y(p[1]))));
+  const cross = svg.append("line").attr("stroke", css("--text-muted")).attr("y1", m.t).attr("y2", H - m.b).style("display", "none");
+  svg.on("mousemove", ev => {
+    const [mx] = d3.pointer(ev); if (mx < m.l || mx > W - m.r) { cross.style("display", "none"); return hideTip(); }
+    const t = x.invert(mx), key = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`;
+    const rows = lines.map(l => [l, l.pts.find(p => p[0] === key)]).filter(r => r[1] && r[1][1] != null);
+    if (!rows.length) return hideTip();
+    cross.attr("x1", mx).attr("x2", mx).style("display", null);
+    showTip(ev, `<div class="t">${key} · last 36 months</div>` + rows.sort((a, b) => b[1][1] - a[1][1]).map(([l, p]) =>
+      `<div class="r"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${l.color};margin-right:6px"></span>${l.name}</span><span>${fmt(p[1])}</span></div>`).join(""));
+  }).on("mouseleave", () => { cross.style("display", "none"); hideTip(); });
+  // share of time each strategy had a positive rolling Sharpe
+  const pos = lines.map(l => { const v = l.pts.filter(p => p[1] != null); return [l, v.length ? v.filter(p => p[1] > 0).length / v.length * 100 : null]; });
+  d3.select("#rolling").append("div").attr("class", "chips").style("margin-top", "8px").html(pos.map(([l, p]) =>
+    `<span class="chip" style="cursor:default"><span class="sw" style="background:${l.color};height:${l.w}px"></span>${l.name}: positive in ${fmt(p, 0)}% of 3-year windows</span>`).join(""));
+}
+
+const HOW = {
+  taylor_us: {idea: "Markets sometimes price a path for Fed rates that is inconsistent with inflation and unemployment. Those mispricings tend to close.",
+    signal: "10-year yield minus a Taylor rule (core PCE, CBO unemployment gap). Positive gap → long duration, negative → short.",
+    trade: "10-year US Treasuries, position scaled continuously between −1 and +1."},
+  euro_taylor: {idea: "The same logic for the ECB, with a floor at the effective lower bound so the rule never asks for rates the ECB could not set.",
+    signal: "Euro 2-year AAA yield minus the ELB-constrained Taylor rule (core HICP, unemployment vs its 10-year average).",
+    trade: "Euro-area 2-year government bonds."},
+  divergence: {idea: "When the Fed and the ECB are mispriced in different directions, the spread between US and euro rates should converge.",
+    signal: "US Taylor gap minus euro Taylor gap: which market prices its central bank more hawkishly relative to fundamentals.",
+    trade: "Long US 2y vs short EUR 2y (or the reverse): close to neutral to the global level of rates."},
+  mortgage: {idea: "Danish callable mortgage bonds pay a spread over government bonds as compensation for prepayment risk; part of it is a hidden bet on rates.",
+    signal: "Rolling beta strips out the rate exposure; position sized by the z-score of the hedged carry (cheap vs history → larger).",
+    trade: "Long 30y callable covered bonds, short a beta-weighted amount of 10y government bonds."},
+  fx_carry: {idea: "High-yield currencies earn the rate differential but crash in risk-off episodes. Momentum identifies when carry is unwinding.",
+    signal: "Rank G10 currencies by 3-month interest rate; keep each leg only if its 3-month momentum agrees.",
+    trade: "Long top-3 / short bottom-3 G10 currencies vs USD, monthly rebalancing."},
+};
+
+
+const toDate = s => new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, 1);
+
+/* generic time-series chart: series = [{name, color, w, dash, pts: [[ "YYYY-MM", value ], ...]}] */
+function lineChart(sel, series, o = {}) {
+  const W = o.W || 580, H = o.H || 260, m = {t: 10, r: 14, b: 24, l: 40};
+  const all = series.flatMap(s => s.pts.filter(p => p[1] != null));
+  if (!all.length) return;
+  const x = d3.scaleTime().domain(d3.extent(all, p => toDate(p[0]))).range([m.l, W - m.r]);
+  const ext = d3.extent([...all.map(p => p[1]), ...(o.refs || [])]);
+  const y = d3.scaleLinear().domain(ext).nice().range([H - m.b, m.t]);
+  const svg = d3.select(sel).append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "gridl").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat("")).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(o.yfmt || (v => v))).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(o.xticks || 6));
+  (o.refs || []).forEach(v => svg.append("line").attr("x1", m.l).attr("x2", W - m.r).attr("y1", y(v)).attr("y2", y(v))
+    .attr("stroke", css("--text-muted")).attr("stroke-dasharray", v === 0 ? null : "3 3"));
+  if (o.area) series.filter(s => s.area).forEach(s => svg.append("path").datum(s.pts.filter(p => p[1] != null))
+    .attr("fill", s.color).attr("opacity", 0.25).attr("d", d3.area().x(p => x(toDate(p[0]))).y0(y(0)).y1(p => y(p[1]))));
+  series.forEach(s => svg.append("path").datum(s.pts.filter(p => p[1] != null)).attr("fill", "none").attr("stroke", s.color)
+    .attr("stroke-width", s.w || 2).attr("stroke-dasharray", s.dash || null).attr("stroke-linejoin", "round")
+    .attr("d", d3.line().x(p => x(toDate(p[0]))).y(p => y(p[1]))));
+  const cross = svg.append("line").attr("stroke", css("--text-muted")).attr("y1", m.t).attr("y2", H - m.b).style("display", "none");
+  const idx = series.map(s => new Map(s.pts.map(p => [p[0], p[1]])));
+  svg.on("mousemove", ev => {
+    const [mx] = d3.pointer(ev); if (mx < m.l || mx > W - m.r) { cross.style("display", "none"); return hideTip(); }
+    const t = x.invert(mx), key = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}`;
+    const rows = series.map((s, i) => [s, idx[i].get(key)]).filter(r => r[1] != null);
+    if (!rows.length) return hideTip();
+    cross.attr("x1", x(toDate(key))).attr("x2", x(toDate(key))).style("display", null);
+    showTip(ev, `<div class="t">${key}</div>` + rows.map(([s, v]) => `<div class="r"><span><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color};margin-right:6px"></span>${s.name}</span><span>${(o.tfmt || (v => fmt(v)))(v)}</span></div>`).join(""));
+  }).on("mouseleave", () => { cross.style("display", "none"); hideTip(); });
+  if (o.legend !== false) d3.select(sel).append("div").attr("class", "chips").style("margin-top", "6px").html(series.map(s =>
+    `<span class="chip" style="cursor:default"><span class="sw" style="background:${s.color};height:${Math.max(2, s.w || 2)}px"></span>${s.name}</span>`).join(""));
+}
+const zipPts = (dates, vals) => dates.map((d, i) => [d, vals[i]]);
+
+function renderRules(D) {
+  const CB = D.central_banks;
+  [["us", "#ruleUS"], ["ea", "#ruleEA"]].forEach(([c, sel]) => {
+    const h = CB[c]?.history; if (!h) return;
+    lineChart(sel, [
+      {name: "Taylor rule (ELB floor)", color: css("--text-primary"), w: 2, pts: zipPts(h.dates, h.taylor)},
+      {name: "Unconstrained rule", color: css("--text-muted"), w: 1.5, dash: "4 3", pts: zipPts(h.dates, h.taylor_raw || [])},
+      {name: "Policy rate", color: css("--series-1"), w: 2, pts: zipPts(h.dates, h.policy)},
+      {name: "2-year yield", color: css("--series-2"), w: 2, pts: zipPts(h.dates, h.y2)},
+    ], {refs: [0], tfmt: v => fmt(v) + "%", yfmt: v => v + "%"});
+  });
+  const us = CB.us?.history, ea = CB.ea?.history; if (!us || !ea) return;
+  const gUS = us.dates.map((d, i) => [d, us.y2[i] != null && us.taylor[i] != null ? us.y2[i] - us.taylor[i] : null]);
+  const gEA = ea.dates.map((d, i) => [d, ea.y2[i] != null && ea.taylor[i] != null ? ea.y2[i] - ea.taylor[i] : null]);
+  const mEA = new Map(gEA), dv = gUS.map(([d, v]) => [d, v != null && mEA.get(d) != null ? v - mEA.get(d) : null]);
+  lineChart("#gaps", [
+    {name: "US market gap", color: css("--series-1"), w: 1.5, pts: gUS},
+    {name: "Euro market gap", color: css("--series-2"), w: 1.5, pts: gEA},
+    {name: "Divergence (US − euro)", color: css("--series-3"), w: 2.5, pts: dv, area: true},
+  ], {W: 1180, H: 280, refs: [0], area: true, tfmt: v => fmt(v, 2, true) + "pp", xticks: 10});
+}
+
+function renderPressure(D, byId) {
+  const dk = D.central_banks.dk;
+  if (dk?.history) {
+    lineChart("#emp", [{name: "Pressure index (EMP)", color: css("--series-3"), w: 1.8, pts: zipPts(dk.history.dates, dk.history.emp)}],
+      {refs: [-1, 0, 1], legend: false, tfmt: v => fmt(v, 2, true)});
+    d3.select("#empNote").text(`Positive = appreciation pressure (cut more likely), negative = depreciation pressure (hike more likely). Latest: ${fmt(dk.emp, 2, true)}. ${dk.reading}`);
+  }
+  const book = (byId.fx_carry?.fx_book || []).filter(b => b.carry_pct != null).sort((a, b) => b.carry_pct - a.carry_pct);
+  if (!book.length) return;
+  const W = 580, H = 26 * book.length + 30, m = {t: 4, r: 70, b: 22, l: 46};
+  const x = d3.scaleLinear().domain([Math.min(0, d3.min(book, b => b.carry_pct)), d3.max(book, b => b.carry_pct)]).nice().range([m.l, W - m.r]);
+  const y = d3.scaleBand().domain(book.map(b => b.ccy)).range([m.t, H - m.b]).padding(0.25);
+  const col = d3.scaleLinear().domain([-0.34, 0, 0.34]).range([css("--div-pos"), css("--div-mid"), css("--div-neg")]).clamp(true);
+  const svg = d3.select("#carryRank").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(5).tickFormat(v => v + "%"));
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).tickSize(0)).select(".domain").remove();
+  svg.selectAll("rect").data(book).join("rect").attr("x", b => x(Math.min(0, b.carry_pct))).attr("y", b => y(b.ccy))
+    .attr("width", b => Math.abs(x(b.carry_pct) - x(0))).attr("height", y.bandwidth()).attr("rx", 3)
+    .attr("fill", b => col(b.weight || 0)).attr("stroke", b => (b.carry_weight || 0) !== 0 ? css("--text-muted") : "none")
+    .on("mousemove", (ev, b) => showTip(ev, `<div class="t">${b.ccy}</div><div class="r"><span>3m rate</span><span>${fmt(b.carry_pct)}%</span></div>
+      <div class="r"><span>3m momentum</span><span>${fmt(b.momentum_pct, 2, true)}%</span></div><div class="r"><span>Carry signal</span><span>${fmt(b.carry_weight, 2, true)}</span></div>
+      <div class="r"><span>Final weight</span><span>${fmt(b.weight, 2, true)}</span></div>`)).on("mouseleave", hideTip);
+  svg.selectAll("text.lab").data(book).join("text").attr("class", "lab").attr("x", W - m.r + 6).attr("y", b => y(b.ccy) + y.bandwidth() / 2 + 4)
+    .attr("fill", css("--text-secondary")).attr("font-size", 11).attr("font-family", "var(--mono)")
+    .text(b => (b.weight || 0) > 0 ? `long ${fmt(b.weight)}` : (b.weight || 0) < 0 ? `short ${fmt(-b.weight)}` : (b.carry_weight ? "filtered" : "–"));
+}
+
+const cumToRet = cum => cum.map((v, i) => v == null ? null : i === 0 ? v : v - (cum[i - 1] ?? 0));
+
+function renderDrawdowns(D, S) {
+  const dd = (dates, cum) => { let pk = -Infinity; return dates.map((d, i) => { const v = cum[i]; if (v == null) return [d, null]; pk = Math.max(pk, v); return [d, v - pk]; }); };
+  const series = S.map(s => ({name: s.name, color: s.color, w: 1.3, pts: dd(s.series.dates, s.series.cum)}));
+  if (D.portfolio) series.push({name: "Equal-risk portfolio", color: css("--portfolio"), w: 2.5, pts: dd(D.portfolio.series.dates, D.portfolio.series.cum)});
+  lineChart("#dd", series, {W: 1180, H: 280, refs: [0], tfmt: v => fmt(v, 1) + "%", yfmt: v => v + "%", xticks: 10});
+}
+
+function renderHist(D) {
+  if (!D.portfolio) return;
+  const r = cumToRet(D.portfolio.series.cum).filter(v => v != null);
+  const W = 580, H = 240, m = {t: 10, r: 10, b: 26, l: 36};
+  const x = d3.scaleLinear().domain(d3.extent(r)).nice().range([m.l, W - m.r]);
+  const bins = d3.bin().domain(x.domain()).thresholds(30)(r);
+  const y = d3.scaleLinear().domain([0, d3.max(bins, b => b.length)]).nice().range([H - m.b, m.t]);
+  const svg = d3.select("#hist").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(8).tickFormat(v => v + "%"));
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4)).select(".domain").remove();
+  svg.selectAll("rect").data(bins).join("rect").attr("x", b => x(b.x0) + 1).attr("y", b => y(b.length))
+    .attr("width", b => Math.max(0, x(b.x1) - x(b.x0) - 2)).attr("height", b => y(0) - y(b.length)).attr("rx", 2)
+    .attr("fill", b => b.x1 <= 0 ? css("--div-pos") : css("--div-neg"))
+    .on("mousemove", (ev, b) => showTip(ev, `<div class="t">${fmt(b.x0)}% to ${fmt(b.x1)}%</div><div class="r"><span>Months</span><span>${b.length}</span></div>`))
+    .on("mouseleave", hideTip);
+  const sorted = r.slice().sort((a, b) => a - b), q = p => sorted[Math.floor(p * (sorted.length - 1))];
+  d3.select("#histStats").html([[fmt(d3.max(r), 2, true) + "%", "Best month"], [fmt(d3.min(r), 2, true) + "%", "Worst month"],
+    [fmt(r.filter(v => v > 0).length / r.length * 100, 0) + "%", "Positive months"], [fmt(q(0.05), 2, true) + "%", "5% worst-case (VaR 95%)"]]
+    .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join(""));
+}
+
+function renderScatter(D, S) {
+  const pts = S.map(s => ({n: s.name, c: s.color, x: s.stats.ann_vol_pct, y: s.stats.ann_return_pct, sr: s.stats.sharpe}));
+  if (D.portfolio) pts.push({n: "Equal-risk portfolio", c: css("--portfolio"), x: D.portfolio.stats.ann_vol_pct, y: D.portfolio.stats.ann_return_pct, sr: D.portfolio.stats.sharpe});
+  const W = 580, H = 260, m = {t: 14, r: 20, b: 34, l: 44};
+  const x = d3.scaleLinear().domain([0, d3.max(pts, p => p.x) * 1.15]).nice().range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([Math.min(0, d3.min(pts, p => p.y)), d3.max(pts, p => p.y) * 1.2]).nice().range([H - m.b, m.t]);
+  const svg = d3.select("#scatter").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "gridl").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickSize(-(W - m.l - m.r)).tickFormat("")).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(6).tickFormat(v => v + "%"));
+  svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(v => v + "%")).select(".domain").remove();
+  svg.append("text").attr("x", W - m.r).attr("y", H - 4).attr("text-anchor", "end").attr("fill", css("--text-muted")).attr("font-size", 11).text("annual volatility →");
+  svg.append("text").attr("x", m.l + 4).attr("y", m.t + 4).attr("fill", css("--text-muted")).attr("font-size", 11).text("↑ annual excess return");
+  [0.5, 1].forEach(sr => svg.append("line").attr("x1", x(0)).attr("y1", y(0)).attr("x2", x(x.domain()[1])).attr("y2", y(x.domain()[1] * sr))
+    .attr("stroke", css("--text-muted")).attr("stroke-dasharray", "3 4").attr("opacity", 0.6));
+  svg.append("text").attr("x", x(x.domain()[1]) - 4).attr("y", y(x.domain()[1] * 0.5) - 4).attr("text-anchor", "end").attr("fill", css("--text-muted")).attr("font-size", 10).text("Sharpe 0.5");
+  svg.selectAll("circle").data(pts).join("circle").attr("cx", p => x(p.x)).attr("cy", p => y(p.y)).attr("r", 7).attr("fill", p => p.c)
+    .attr("stroke", css("--surface-1")).attr("stroke-width", 2)
+    .on("mousemove", (ev, p) => showTip(ev, `<div class="t">${p.n}</div><div class="r"><span>Return</span><span>${fmt(p.y)}%</span></div>
+      <div class="r"><span>Volatility</span><span>${fmt(p.x)}%</span></div><div class="r"><span>Sharpe</span><span>${fmt(p.sr)}</span></div>`)).on("mouseleave", hideTip);
+  svg.selectAll("text.pl").data(pts).join("text").attr("class", "pl").attr("x", p => x(p.x) + 10).attr("y", p => y(p.y) + 4)
+    .attr("fill", css("--text-secondary")).attr("font-size", 11).text(p => p.n.split(" ").slice(0, 2).join(" "));
+}
+
+function renderYears(D, S) {
+  const rows = S.map(s => ({n: s.name, c: s.color, d: s.series.dates, r: cumToRet(s.series.cum)}));
+  if (D.portfolio) rows.push({n: "Equal-risk portfolio", c: css("--portfolio"), d: D.portfolio.series.dates, r: cumToRet(D.portfolio.series.cum)});
+  const yr = rows.map(o => { const m = new Map(); o.d.forEach((d, i) => { if (o.r[i] == null) return; const y = d.slice(0, 4); m.set(y, (m.get(y) || 0) + o.r[i]); }); return m; });
+  const years = [...new Set(yr.flatMap(m => [...m.keys()]))].sort().filter(y => +y >= 2000);
+  const cell = 34, L = 170, W = L + years.length * cell, H = rows.length * 26 + 24;
+  const col = d3.scaleLinear().domain([-8, 0, 8]).range([css("--div-pos"), css("--div-mid"), css("--good")]).clamp(true);
+  const svg = d3.select("#years").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", Math.max(W, 900)).style("max-width", "100%");
+  years.forEach((y, j) => svg.append("text").attr("x", L + j * cell + cell / 2).attr("y", 12).attr("text-anchor", "middle")
+    .attr("fill", css("--text-muted")).attr("font-size", 10).attr("font-family", "var(--mono)").text("'" + y.slice(2)));
+  rows.forEach((o, i) => {
+    svg.append("text").attr("x", L - 8).attr("y", 24 + i * 26 + 16).attr("text-anchor", "end").attr("fill", css("--text-secondary")).attr("font-size", 11).text(o.n);
+    years.forEach((y, j) => { const v = yr[i].get(y);
+      svg.append("rect").attr("x", L + j * cell + 1).attr("y", 24 + i * 26).attr("width", cell - 2).attr("height", 22).attr("rx", 3)
+        .attr("fill", v == null ? "transparent" : col(v)).attr("stroke", v == null ? css("--line") : "none")
+        .on("mousemove", ev => showTip(ev, `<div class="t">${o.n} · ${y}</div><div class="r"><span>Return</span><span>${v == null ? "–" : fmt(v, 1, true) + "%"}</span></div>`))
+        .on("mouseleave", hideTip); });
+  });
+}
+
+function renderPositions(S) {
+  const rows = S.filter(s => s.positions);
+  if (!rows.length) return;
+  const dates = [...new Set(rows.flatMap(s => s.positions.dates))].sort();
+  const cw = 6, L = 170, W = L + dates.length * cw + 4, H = rows.length * 26 + 24;
+  const col = d3.scaleLinear().domain([-1, 0, 1]).range([css("--div-pos"), css("--div-mid"), css("--div-neg")]).clamp(true);
+  const svg = d3.select("#posHist").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  dates.forEach((d, j) => { if (d.endsWith("-01") && +d.slice(0, 4) % 2 === 0) svg.append("text").attr("x", L + j * cw).attr("y", 12)
+    .attr("fill", css("--text-muted")).attr("font-size", 10).attr("font-family", "var(--mono)").text(d.slice(0, 4)); });
+  rows.forEach((s, i) => {
+    const m = new Map(s.positions.dates.map((d, k) => [d, s.positions.values[k]]));
+    const maxAbs = s.id === "mortgage" ? 2 : 1;
+    svg.append("text").attr("x", L - 8).attr("y", 24 + i * 26 + 16).attr("text-anchor", "end").attr("fill", css("--text-secondary")).attr("font-size", 11).text(s.name);
+    dates.forEach((d, j) => { const v = m.get(d); if (v == null) return;
+      svg.append("rect").attr("x", L + j * cw).attr("y", 24 + i * 26).attr("width", cw - 1).attr("height", 22)
+        .attr("fill", col(s.id === "mortgage" ? v / maxAbs : v))
+        .on("mousemove", ev => showTip(ev, `<div class="t">${s.name} · ${d}</div><div class="r"><span>Position</span><span>${fmt(v, 2, true)}</span></div>`))
+        .on("mouseleave", hideTip); });
+  });
+}
+
+function renderHow(S) {
+  d3.select("#how").selectAll("div.card").data(S).join("div").attr("class", "card how").html(s => {
+    const h = HOW[s.id] || {}, st = s.stats, b = s.benchmark;
+    return `<div class="name"><span class="dot" style="background:${s.color}"></span>${s.name}</div>
+      <h4>Economic idea</h4><p>${h.idea ?? s.description}</p>
+      <h4>Signal</h4><p>${h.signal ?? ""}</p>
+      <h4>Trade</h4><p>${h.trade ?? ""}</p>
+      <h4>Backtest ${st.start?.slice(0, 4)}–${st.end?.slice(0, 4)}</h4>
+      <p class="res">Sharpe ${fmt(st.sharpe)}${b ? ` vs ${fmt(b.stats.sharpe)} (${b.name})` : ""} · skew ${fmt(st.skew, 2, true)}</p>
+      <div style="margin-top:10px"><a href="${s.repo}" target="_blank">Repository: notebook, code and methodology ↗</a></div>`;
+  });
 }
 </script>
 </body>
