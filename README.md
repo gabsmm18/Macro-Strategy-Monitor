@@ -1,6 +1,6 @@
 # Macro Strategy Monitor
 
-**Live dashboard:** https://gabsmm18.github.io/macro-strategy-monitor/
+**Live dashboard:** https://gabsmm18.github.io/Macro-Strategy-Monitor/
 
 An automated, public monitor of my systematic macro strategies in rates and FX. Every Monday a GitHub Action downloads fresh data from **FRED**, the **ECB Data Portal** and **Statistics Denmark**. It re-runs every strategy, updates the dashboard and **logs each new signal before its outcome is known**, which builds a verifiable out-of-sample track record.
 
