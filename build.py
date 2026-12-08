@@ -64,7 +64,11 @@ def stats(r: pd.Series) -> dict:
     r = r.dropna()
     vol = r.std() * np.sqrt(12)
     cum = r.cumsum()
+    down = np.sqrt((np.minimum(r, 0) ** 2).mean()) * np.sqrt(12)
+    mdd = (cum - cum.cummax()).min()
     return {
+        "sortino": num(r.mean() * 12 / down if down > 0 else np.nan),
+        "calmar": num(r.mean() * 12 / abs(mdd) if mdd < 0 else np.nan),
         "sharpe": num(r.mean() * 12 / vol if vol > 0 else np.nan),
         "ann_return_pct": num(r.mean() * 12 * 100),
         "ann_vol_pct": num(vol * 100),
@@ -77,9 +81,32 @@ def stats(r: pd.Series) -> dict:
     }
 
 
+VOL_WINDOW, VOL_MIN_OBS, MAX_LEVERAGE = 36, 24, 15.0
+
+
 def scaled(r: pd.Series) -> pd.Series:
-    """Rescale to 5% annual volatility (ex post, for comparability only)."""
+    """Ex-post scaling to 5% volatility (full-sample vol). Kept only for comparison."""
     return r * TARGET_VOL / (r.std() * np.sqrt(12))
+
+
+def ex_ante(r: pd.Series) -> pd.Series:
+    """Volatility targeting with information available at the time: the leverage applied to the
+    return of month t uses the volatility of the previous 36 months only (t-36 ... t-1)."""
+    r = r.dropna()
+    vol = r.rolling(VOL_WINDOW, min_periods=VOL_MIN_OBS).std().shift(1) * np.sqrt(12)
+    lev = (TARGET_VOL / vol).clip(upper=MAX_LEVERAGE)
+    return (r * lev).dropna()
+
+
+COST_LEVELS = [0, 1, 2, 5, 10]          # basis points per unit of turnover
+
+
+def with_cost(r: pd.Series, turnover: pd.Series | None, base_bp: float, bp: float) -> pd.Series:
+    """Re-price a net return series at a different cost per unit of turnover."""
+    if turnover is None:
+        return r
+    t = turnover.reindex(r.index).fillna(0.0)
+    return r + (base_bp - bp) * t / 10_000
 
 
 # --------------------------------------------------------------------------
@@ -98,6 +125,7 @@ def taylor_us():
     return {
         "returns": ret, "benchmark": bench, "benchmark_name": "Long 10y Treasury",
         "positions": to_period(out["positions"]["Market gap"]),
+        "turnover": to_period(out["results"]["Market gap"]["turnover"]), "cost_bp": 1.0,
         "signal": {
             "as_of": str(t), "position": num(pos),
             "headline": f"{'Long' if pos > 0 else 'Short'} 10y Treasuries ({pos:+.2f})" if abs(pos) > 0.01 else "Flat",
@@ -125,6 +153,7 @@ def fx_carry():
     shorts = [b["ccy"] for b in book if (b["weight"] or 0) < 0]
     return {
         "returns": ret, "benchmark": bench, "benchmark_name": "Plain carry (no filter)",
+        "turnover": to_period(out["results"]["Carry + Mom filter"]["cost"] / (3.0 / 10_000)), "cost_bp": 3.0,
         "fx_book": book,
         "signal": {
             "as_of": cur.attrs.get("as_of"), "position": num(sum(abs(b["weight"] or 0) for b in book)),
@@ -148,6 +177,7 @@ def mortgage_spread():
     return {
         "returns": ret, "benchmark": bench, "benchmark_name": "Unhedged mortgage-government spread",
         "positions": to_period(sig["position"]),
+        "turnover": to_period(sig["position"].diff().abs().shift(1)), "cost_bp": ms.COST_BP,
         "signal": {
             "as_of": str(t), "position": num(pos),
             "headline": f"Long Danish mortgage bonds vs beta-hedged government ({pos:.2f}x)",
@@ -171,6 +201,12 @@ def fed_ecb_strategies():
                  "policy_rate": num(df.loc[t, f"{c}_policy"]), "y2": num(df.loc[t, f"{c}_y2"]),
                  "taylor": num(sig.loc[t, f"{c}_taylor"]), "market_gap": num(sig.loc[t, f"{c}_market_gap"]),
                  "policy_gap": num(sig.loc[t, f"{c}_policy_gap"]),
+                 "rule": {"infl": num(df.loc[t, f"{c}_infl"]), "unrate": num(df.loc[t, f"{c}_unrate"]),
+                          "ustar": num(df.loc[t, "us_nrou" if c == "us" else "ea_ustar"]),
+                          "r_star": fe.R_STAR[c], "elb": fe.ELB[c], "pi_star": fe.PI_STAR,
+                          "a_pi": 0.5, "a_gap": 0.5, "okun": 2.0,
+                          "infl_name": "Core PCE inflation" if c == "us" else "Core HICP inflation",
+                          "ustar_name": "CBO natural rate" if c == "us" else "10-year average unemployment"},
                  "history": {"dates": [str(i) for i in sig.index],
                              "taylor": [num(v) for v in sig[f"{c}_taylor"]],
                              "taylor_raw": [num(v) for v in sig[f"{c}_taylor_raw"]],
@@ -183,6 +219,7 @@ def fed_ecb_strategies():
         "returns": to_period(rets["EUR 2y: market gap"]),
         "benchmark": to_period(rets["EUR 2y: long (benchmark)"]), "benchmark_name": "Long EUR 2y",
         "positions": to_period(ea_pos_s),
+        "turnover": to_period(ea_pos_s.diff().abs().shift(1)), "cost_bp": 1.0,
         "signal": {"as_of": str(t), "position": num(ea_pos),
                    "headline": f"{'Long' if ea_pos > 0 else 'Short'} EUR 2y ({ea_pos:+.2f})",
                    "metrics": {"ECB rate (%)": cb["ea"]["policy_rate"], "EUR 2y (%)": cb["ea"]["y2"],
@@ -194,6 +231,7 @@ def fed_ecb_strategies():
         "returns": to_period(rets["Divergence: US vs EUR 2y spread"]),
         "benchmark": None, "benchmark_name": None,
         "positions": to_period(d_pos_s),
+        "turnover": to_period(d_pos_s.diff().abs().shift(1)), "cost_bp": 1.0,
         "signal": {"as_of": str(t), "position": num(d_pos),
                    "headline": (f"Long US 2y vs EUR 2y ({d_pos:+.2f})" if d_pos > 0 else f"Long EUR 2y vs US 2y ({d_pos:+.2f})"),
                    "metrics": {"US gap (pp)": cb["us"]["market_gap"], "Euro gap (pp)": cb["ea"]["market_gap"],
@@ -250,6 +288,207 @@ def update_track_record(signals: dict, today: str) -> dict:
     return tr
 
 
+
+# --------------------------------------------------------------------------
+# traditional assets: is the portfolio just disguised beta?
+# --------------------------------------------------------------------------
+
+def traditional_assets() -> pd.DataFrame:
+    """Monthly returns of equities (NASDAQ Composite), 10y Treasuries and the broad dollar, from FRED."""
+    import fed_ecb as fe
+    eq = fe.fetch_fred("NASDAQCOM").resample("ME").last()
+    y10 = fe.fetch_fred("DGS10").resample("ME").mean()
+    usd = fe.fetch_fred("DTWEXBGS").resample("ME").last()
+    out = pd.DataFrame({
+        "Equities (NASDAQ)": np.log(eq).diff(),
+        # 10y Treasury total return, duration approximation (D = 8.5)
+        "US 10y Treasuries": y10.shift(1) / 1200 - 8.5 * y10.diff() / 100,
+        "US dollar (broad index)": np.log(usd).diff(),
+    })
+    out.index = out.index.to_period("M")
+    return out
+
+
+def asset_correlations(panel_raw: dict, port: pd.Series, assets: pd.DataFrame) -> dict:
+    rows = []
+    for name, r in list(panel_raw.items()) + [("Equal-risk portfolio", port)]:
+        df = pd.concat([r.rename("s"), assets], axis=1).dropna()
+        row = {"name": name, "months": int(len(df))}
+        for a in assets.columns:
+            row[a] = num(df["s"].corr(df[a])) if len(df) > 24 else None
+        rows.append(row)
+    df = pd.concat([port.rename("p"), assets["Equities (NASDAQ)"].rename("e")], axis=1).dropna()
+    beta = np.cov(df["p"], df["e"])[0, 1] / df["e"].var() if len(df) > 24 else np.nan
+    # portfolio in the 10 worst equity months
+    worst = df.nsmallest(10, "e")
+    return {"assets": list(assets.columns), "rows": rows, "portfolio_equity_beta": num(beta, 3),
+            "worst_equity_months": [{"month": str(i), "equities_pct": num(v["e"] * 100, 1),
+                                     "portfolio_pct": num(v["p"] * 100, 2)} for i, v in worst.iterrows()]}
+
+
+# --------------------------------------------------------------------------
+# upcoming catalysts
+# --------------------------------------------------------------------------
+
+FOMC_DECISIONS = ["2027-01-27", "2027-03-17", "2027-04-28", "2027-06-09", "2027-07-28", "2027-09-15", "2027-11-17"]
+ECB_DECISIONS = ["2026-12-17", "2027-02-04", "2027-03-18", "2027-04-29", "2027-06-10", "2027-07-22", "2027-09-09", "2027-10-28"]
+FRED_RELEASES = {   # FRED release id -> (name, why it matters for the signals)
+    50: ("US Employment Situation", "Unemployment rate enters the output-gap term of the US Taylor rule: −0.1pp unemployment ≈ +0.1pp on the rule rate."),
+    54: ("US Personal Income & Outlays (core PCE)", "Core PCE is the inflation term of the US Taylor rule: +0.1pp core PCE ≈ +0.15pp on the rule rate."),
+    10: ("US CPI", "Leading indicator for core PCE; moves 2-year yields and the US market gap on the day."),
+}
+
+
+def upcoming_events(today: str, n: int = 10) -> list:
+    ev = [{"date": d, "event": "FOMC rate decision", "bank": "Fed",
+           "impact": "Changes the Fed policy rate (policy gap) and repricing of the 2-year yield (market gap); "
+                     "drives the US duration and Fed–ECB divergence signals."} for d in FOMC_DECISIONS]
+    ev += [{"date": d, "event": "ECB monetary policy decision", "bank": "ECB",
+            "impact": "Moves the euro policy rate and 2-year yields (euro gap, divergence); Danmarks Nationalbank "
+                      "normally adjusts its rate the same day to keep the krone peg."} for d in ECB_DECISIONS]
+    key = (__import__("os").environ.get("FRED_API_KEY") or "").strip()
+    if key:
+        import urllib.request
+        for rid, (name, why) in FRED_RELEASES.items():
+            try:
+                url = (f"https://api.stlouisfed.org/fred/release/dates?release_id={rid}&api_key={key}&file_type=json"
+                       f"&include_release_dates_with_no_data=true&realtime_start={today}&sort_order=asc&limit=6")
+                with urllib.request.urlopen(url, timeout=30) as resp:
+                    dates = [d["date"] for d in json.loads(resp.read())["release_dates"]]
+                ev += [{"date": d, "event": name, "bank": "Data", "impact": why} for d in dates]
+            except Exception as e:
+                print("release dates failed:", rid, e)
+    ev = sorted([e for e in ev if e["date"] >= today], key=lambda e: e["date"])
+    seen, out = set(), []
+    for e in ev:
+        if (e["date"], e["event"]) not in seen:
+            seen.add((e["date"], e["event"])); out.append(e)
+    return out[:n]
+
+
+# --------------------------------------------------------------------------
+# weekly commentary (rule-based, generated from the numbers)
+# --------------------------------------------------------------------------
+
+def _pos_word(p):
+    if p is None:
+        return "n/a"
+    return "flat" if abs(p) < 0.05 else ("long" if p > 0 else "short")
+
+
+def weekly_commentary(strategies, cb, divergence, portfolio, previous) -> dict:
+    prev = {s["id"]: s["signal"] for s in (previous or {}).get("strategies", [])}
+    lines = []
+    us, ea, dk = cb.get("us"), cb.get("ea"), cb.get("dk")
+    if us and ea:
+        lines.append(
+            f"Policy pricing: the US 2-year yield ({us['y2']:.2f}%) sits {abs(us['market_gap']):.2f}pp "
+            f"{'above' if us['market_gap'] > 0 else 'below'} the Taylor rule ({us['taylor']:.2f}%), while the euro "
+            f"2-year ({ea['y2']:.2f}%) is {abs(ea['market_gap']):.2f}pp {'above' if ea['market_gap'] > 0 else 'below'} "
+            f"its rule ({ea['taylor']:.2f}%). The divergence signal is {divergence['value']:+.2f}pp, so the spread "
+            f"trade is {'long US vs EUR' if divergence['position'] > 0 else 'long EUR vs US'} 2y "
+            f"({divergence['position']:+.2f}).")
+    if dk:
+        lines.append(f"Krone peg: exchange-market pressure is {dk['emp']:+.2f} with EUR/DKK at {dk['eurdkk']:.4f}. "
+                     f"{dk['reading']}")
+    changes = []
+    for s in strategies:
+        p_now, p_old = s["signal"].get("position"), prev.get(s["id"], {}).get("position")
+        if p_old is None or p_now is None:
+            continue
+        if _pos_word(p_now) != _pos_word(p_old):
+            changes.append(f"{s['name']} moved from {_pos_word(p_old)} ({p_old:+.2f}) to {_pos_word(p_now)} ({p_now:+.2f})")
+        elif abs(p_now - p_old) >= 0.15:
+            changes.append(f"{s['name']} {'increased' if abs(p_now) > abs(p_old) else 'reduced'} its position "
+                           f"to {p_now:+.2f} (from {p_old:+.2f})")
+    lines.append(("Position changes since the last update: " + "; ".join(changes) + ".") if changes
+                 else "No material position changes since the last update.")
+    if portfolio:
+        d, c = portfolio["series"]["dates"], portfolio["series"]["cum"]
+        last = c[-1] - c[-2] if len(c) > 1 else None
+        ytd_base = next((c[i - 1] for i in range(1, len(d)) if d[i].startswith(d[-1][:4]) and not d[i - 1].startswith(d[-1][:4])), None)
+        ytd = c[-1] - ytd_base if ytd_base is not None else None
+        lines.append(f"Portfolio: {last:+.2f}% in {d[-1]}" + (f", {ytd:+.2f}% year to date" if ytd is not None else "")
+                     + f" (at {TARGET_VOL * 100:.0f}% volatility).")
+    return {"date": datetime.now(timezone.utc).strftime("%Y-%m-%d"), "lines": lines}
+
+
+def update_commentary_archive(entry: dict) -> list:
+    path = DOCS / "commentary.json"
+    arch = json.loads(path.read_text()) if path.exists() else []
+    arch = [a for a in arch if a["date"] != entry["date"]] + [entry]
+    arch = arch[-52:]
+    path.write_text(json.dumps(arch, indent=1))
+    return arch
+
+
+# --------------------------------------------------------------------------
+# one-page PDF factsheet
+# --------------------------------------------------------------------------
+
+def make_factsheet(data: dict, path: Path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.backends.backend_pdf import PdfPages
+    from textwrap import fill
+    S, P = data["strategies"], data["portfolio"]
+    colors = ["#2c7be5", "#e8622a", "#00a888", "#d28e05", "#d6457f"]
+    ink, muted = "#191919", "#666666"
+    with PdfPages(path) as pdf:
+        fig = plt.figure(figsize=(8.27, 11.69))
+        fig.text(0.06, 0.965, "Macro Strategy Monitor", fontsize=18, weight="bold", color=ink)
+        fig.text(0.06, 0.945, f"Mattia Mariani · systematic rates & FX strategies · data as of {data['generated_at'][:10]}",
+                 fontsize=9, color=muted)
+        fig.text(0.94, 0.965, "gabsmm18.github.io/Macro-Strategy-Monitor", fontsize=8, color=muted, ha="right")
+        kp = [("Portfolio Sharpe", f"{P['stats']['sharpe']:.2f}"), ("Sortino", f"{P['stats']['sortino']:.2f}"),
+              ("Max drawdown", f"{P['stats']['max_dd_pct']:.1f}%"), ("Avg strategy Sharpe", f"{P['avg_single_sharpe']:.2f}"),
+              ("Equity beta", f"{(data.get('traditional') or {}).get('portfolio_equity_beta', float('nan')):.2f}")]
+        for i, (l, v) in enumerate(kp):
+            x = 0.06 + i * 0.178
+            fig.text(x, 0.905, v, fontsize=15, weight="bold", color=ink)
+            fig.text(x, 0.89, l, fontsize=7.5, color=muted)
+        ax = fig.add_axes([0.08, 0.63, 0.86, 0.23])
+        for k, s in enumerate(S):
+            ax.plot(pd.PeriodIndex(s["series"]["dates"], freq="M").to_timestamp(), s["series"]["cum"],
+                    color=colors[k % 5], lw=1, label=s["name"])
+        ax.plot(pd.PeriodIndex(P["series"]["dates"], freq="M").to_timestamp(), P["series"]["cum"], color=ink, lw=2.2,
+                label="Equal-risk portfolio")
+        ax.set_title(f"Cumulative excess return, % (each strategy at {data['target_vol_pct']:.0f}% ex-ante volatility)",
+                     fontsize=9, loc="left", color=ink)
+        ax.tick_params(labelsize=7); ax.grid(alpha=0.25); ax.legend(fontsize=6.5, frameon=False, ncol=3, loc="upper left")
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        cols = ["Strategy", "Sample", "Sharpe", "Sortino", "Max DD", "Skew", "Signal"]
+        rows = [[s["name"], f"{s['stats']['start'][:4]}–{s['stats']['end'][:4]}", f"{s['stats']['sharpe']:.2f}",
+                 f"{s['stats']['sortino']:.2f}", f"{s['stats']['max_dd_pct']:.1f}%", f"{s['stats']['skew']:+.2f}",
+                 (s["signal"]["headline"][:1].upper() + s["signal"]["headline"][1:])[:42]] for s in S]
+        rows.append(["Equal-risk portfolio", f"{P['stats']['start'][:4]}–{P['stats']['end'][:4]}", f"{P['stats']['sharpe']:.2f}",
+                     f"{P['stats']['sortino']:.2f}", f"{P['stats']['max_dd_pct']:.1f}%", f"{P['stats']['skew']:+.2f}", ""])
+        tax = fig.add_axes([0.06, 0.42, 0.88, 0.17]); tax.axis("off")
+        tab = tax.table(cellText=rows, colLabels=cols, loc="upper left", cellLoc="left",
+                        colWidths=[0.24, 0.1, 0.07, 0.07, 0.08, 0.06, 0.38])
+        tab.auto_set_font_size(False); tab.set_fontsize(7)
+        for (r, c), cell in tab.get_celld().items():
+            cell.set_edgecolor("#dddddd"); cell.set_height(0.11)
+            if r == 0:
+                cell.set_text_props(weight="bold", color=muted)
+        y = 0.39
+        fig.text(0.06, y, "This week", fontsize=11, weight="bold", color=ink); y -= 0.022
+        for line in (data.get("commentary") or {}).get("lines", []):
+            txt = fill(line, 115)
+            fig.text(0.06, y, txt, fontsize=7.8, color=ink, va="top", linespacing=1.5)
+            y -= 0.0145 * (txt.count("\n") + 1) + 0.01
+        y -= 0.01
+        fig.text(0.06, y, "Upcoming catalysts", fontsize=11, weight="bold", color=ink); y -= 0.022
+        for e in data.get("events", [])[:6]:
+            fig.text(0.06, y, e["date"], fontsize=7.8, color=muted, va="top", family="monospace")
+            fig.text(0.17, y, e["event"], fontsize=7.8, color=ink, va="top", weight="bold")
+            y -= 0.017
+        fig.text(0.06, 0.025, "Research project. Backtests are hypothetical, net of transaction costs and free of look-ahead bias. "
+                 "Code: github.com/gabsmm18", fontsize=6.5, color=muted)
+        pdf.savefig(fig); plt.close(fig)
+
 # --------------------------------------------------------------------------
 # main
 # --------------------------------------------------------------------------
@@ -278,24 +517,29 @@ def main():
     if (r := safe("krone", krone_monitor)):
         cb["dk"] = r
 
-    strategies = []
+    previous = json.loads(DATA_JSON.read_text()) if DATA_JSON.exists() else None
+
+    strategies, panel_raw = [], {}
     for sid, name, asset, repo, desc in STRATEGY_META:
         if sid not in results:
             continue
         res = results[sid]
         r = res["returns"].dropna()
-        sc = scaled(r)
+        panel_raw[name] = r
+        sc = ex_ante(r)
         entry = {
             "id": sid, "name": name, "asset_class": asset, "repo": GITHUB + repo, "description": desc,
-            "stats": stats(r), "signal": res["signal"],
+            "stats": stats(r), "stats_vol_targeted": stats(sc), "signal": res["signal"],
             "series": {"dates": [str(i) for i in sc.index], "cum": [num(v * 100) for v in sc.cumsum()]},
-            "episodes": {k: num(scaled(r).loc[a:b].sum() * 100) if len(r.loc[a:b]) else None
+            "episodes": {k: num(sc.loc[a:b].sum() * 100) if len(sc.loc[a:b]) else None
                          for k, (a, b) in EPISODES.items()},
+            "cost_sensitivity": {str(c): stats(with_cost(r, res.get("turnover"), res.get("cost_bp", 1.0), c))["sharpe"]
+                                 for c in COST_LEVELS},
+            "base_cost_bp": res.get("cost_bp"),
         }
         if res.get("benchmark") is not None:
             b = res["benchmark"].reindex(r.index).dropna()
-            entry["benchmark"] = {"name": res["benchmark_name"], "stats": stats(b),
-                                  "cum": [num(v * 100) for v in scaled(b).reindex(r.index).fillna(0).cumsum()]}
+            entry["benchmark"] = {"name": res["benchmark_name"], "stats": stats(b)}
         if res.get("positions") is not None:
             ps = res["positions"].dropna().iloc[-180:]
             entry["positions"] = {"dates": [str(i) for i in ps.index], "values": [num(v) for v in ps]}
@@ -303,36 +547,56 @@ def main():
             entry["fx_book"] = res["fx_book"]
         strategies.append(entry)
 
-    # equal-risk portfolio of all strategies (each at 5% vol)
-    portfolio, corr = None, None
+    # equal-risk portfolio: every strategy vol-targeted ex ante, then averaged
+    portfolio, corr, port = None, None, None
     if strategies:
-        panel = pd.DataFrame({s["id"]: scaled(results[s["id"]]["returns"].dropna()) for s in strategies})
+        panel = pd.DataFrame({s["id"]: ex_ante(results[s["id"]]["returns"]) for s in strategies})
         port = panel.mean(axis=1, skipna=True).loc[panel.count(axis=1) >= 2]
+        ex_post = pd.DataFrame({s["id"]: scaled(results[s["id"]]["returns"].dropna()) for s in strategies})
+        ex_post = ex_post.mean(axis=1, skipna=True).loc[ex_post.count(axis=1) >= 2]
+        cost_port = {}
+        for c in COST_LEVELS:
+            pc = pd.DataFrame({s["id"]: ex_ante(with_cost(results[s["id"]]["returns"].dropna(), results[s["id"]].get("turnover"),
+                                                          results[s["id"]].get("cost_bp", 1.0), c)) for s in strategies})
+            cost_port[str(c)] = stats(pc.mean(axis=1, skipna=True).loc[pc.count(axis=1) >= 2])["sharpe"]
         portfolio = {"stats": stats(port),
                      "series": {"dates": [str(i) for i in port.index], "cum": [num(v * 100) for v in port.cumsum()]},
                      "episodes": {k: num(port.loc[a:b].sum() * 100) for k, (a, b) in EPISODES.items()},
-                     "avg_single_sharpe": num(np.mean([s["stats"]["sharpe"] for s in strategies]))}
+                     "avg_single_sharpe": num(np.mean([s["stats"]["sharpe"] for s in strategies])),
+                     "ex_post_sharpe": stats(ex_post)["sharpe"], "cost_sensitivity": cost_port,
+                     "vol_window": VOL_WINDOW}
         c = panel.corr()
         corr = {"ids": list(c.columns), "names": [s["name"] for s in strategies],
                 "matrix": [[num(v) for v in row] for row in c.values]}
 
-    track = update_track_record({s["id"]: s["signal"] for s in strategies}, today)
-    live = {}
-    for s in strategies:
-        r = results[s["id"]]["returns"]
-        start = pd.Period(track["live_since"][:7], "M")
-        lr = r.loc[r.index > start]
-        live[s["id"]] = {"months": int(len(lr)), "cum_pct": num(lr.sum() * 100) if len(lr) else None}
+    traditional = None
+    if port is not None:
+        try:
+            traditional = asset_correlations(panel_raw, port, traditional_assets())
+        except Exception as e:
+            errors["traditional_assets"] = f"{type(e).__name__}: {e}"
+            traceback.print_exc()
+
+    update_track_record({s["id"]: s["signal"] for s in strategies}, today)   # kept in the background
+    events = safe("events", lambda: upcoming_events(today)) or []
+    commentary = weekly_commentary(strategies, cb, divergence, portfolio, previous) if strategies else None
+    archive = update_commentary_archive(commentary) if commentary else []
 
     data = {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "target_vol_pct": TARGET_VOL * 100,
         "strategies": strategies, "portfolio": portfolio, "correlation": corr,
         "central_banks": cb, "euro_area_codes": EURO_AREA, "divergence": divergence,
-        "track_record": {"live_since": track["live_since"], "log": track["log"][-60:], "live": live},
-        "errors": errors,
+        "traditional": traditional, "events": events, "commentary": commentary,
+        "commentary_archive": list(reversed(archive[:-1]))[:12],
+        "cost_levels": COST_LEVELS, "errors": errors,
     }
     DATA_JSON.write_text(json.dumps(data, separators=(",", ":")))
+    if strategies and portfolio:
+        safe("factsheet", lambda: make_factsheet(data, DOCS / "factsheet.pdf"))
+        if "factsheet" in errors:
+            data["errors"] = errors
+            DATA_JSON.write_text(json.dumps(data, separators=(",", ":")))
     print(f"Wrote {DATA_JSON} with {len(strategies)} strategies; errors: {list(errors) or 'none'}")
 
 
