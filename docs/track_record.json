@@ -1,0 +1,40 @@
+{
+ "live_since": "2026-12-08",
+ "log": [
+  {
+   "logged_on": "2026-12-08",
+   "strategy": "taylor_us",
+   "signal_month": "2026-11",
+   "position": -0.63,
+   "headline": "Short 10y Treasuries (-0.63)"
+  },
+  {
+   "logged_on": "2026-12-08",
+   "strategy": "euro_taylor",
+   "signal_month": "2026-11",
+   "position": -0.33,
+   "headline": "Short EUR 2y (-0.33)"
+  },
+  {
+   "logged_on": "2026-12-08",
+   "strategy": "divergence",
+   "signal_month": "2026-11",
+   "position": 0.36,
+   "headline": "Long US 2y vs EUR 2y (+0.36)"
+  },
+  {
+   "logged_on": "2026-12-08",
+   "strategy": "mortgage",
+   "signal_month": "2026-10",
+   "position": 0.04,
+   "headline": "Long Danish mortgage bonds vs beta-hedged government (0.04x)"
+  },
+  {
+   "logged_on": "2026-12-08",
+   "strategy": "fx_carry",
+   "signal_month": "2026-11",
+   "position": 0.99,
+   "headline": "Long - / short SEK, JPY, CHF vs USD"
+  }
+ ]
+}
