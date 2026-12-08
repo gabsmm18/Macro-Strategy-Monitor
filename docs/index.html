@@ -25,7 +25,7 @@ header { display: flex; justify-content: space-between; align-items: flex-end; g
   border-bottom: 1px solid var(--line); padding-bottom: 18px; }
 h1 { margin: 0; font-size: 26px; letter-spacing: -0.01em; }
 h1 span { color: var(--text-secondary); font-weight: 400; }
-.sub { color: var(--text-secondary); margin-top: 4px; max-width: 720px; }
+.sub { color: var(--text-secondary); margin-top: 6px; max-width: 760px; font-size: 15px; }
 .meta { font-family: var(--mono); font-size: 12px; color: var(--text-muted); text-align: right; }
 .meta a { color: var(--text-secondary); }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-secondary);
@@ -106,8 +106,9 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
   <header>
     <div>
       <h1>Macro Strategy Monitor <span>· Mattia Mariani</span></h1>
-      <div class="sub">Systematic rates and FX strategies built on monetary-policy fundamentals. Signals are recomputed
-        automatically every week from FRED, the ECB Data Portal and Statistics Denmark.</div>
+      <div class="sub" id="intro">Five systematic macro strategies across rates and FX, combined in one equal-risk portfolio.
+        Each strategy is open source, built on monetary-policy fundamentals, and updated automatically every week from FRED,
+        the ECB Data Portal and Statistics Denmark.</div>
     </div>
     <div class="meta" id="meta"></div>
   </header>
@@ -130,8 +131,20 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     <div class="panel" id="detail"></div>
   </div>
 
-  <h2>Today's signals</h2>
-  <div class="cards" id="cards"></div>
+  <h2>Performance</h2>
+  <div class="panel">
+    <div class="row">
+      <div class="chips" id="chips"></div>
+      <div class="toggle" id="rangeToggle"></div>
+    </div>
+    <div id="perf"></div>
+    <div class="note">Cumulative excess return, each strategy rescaled to <span id="tv"></span>% annual volatility so they can be
+      compared; the portfolio is an equal-risk average of the strategies. Backtests net of transaction costs, no look-ahead.</div>
+  </div>
+
+  <div class="panel" style="margin-top:16px; overflow-x:auto">
+    <table id="statsTable"></table>
+  </div>
 
   <h2>Policy rules vs. market pricing</h2>
   <div class="grid2 even">
@@ -151,20 +164,8 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
       <div id="carryRank"></div></div>
   </div>
 
-  <h2>Performance</h2>
-  <div class="panel">
-    <div class="row">
-      <div class="chips" id="chips"></div>
-      <div class="toggle" id="rangeToggle"></div>
-    </div>
-    <div id="perf"></div>
-    <div class="note">Cumulative excess return, each strategy rescaled to <span id="tv"></span>% annual volatility so they can be
-      compared; the portfolio is an equal-risk average of the strategies. Backtests net of transaction costs, no look-ahead.</div>
-  </div>
-
-  <div class="panel" style="margin-top:16px; overflow-x:auto">
-    <table id="statsTable"></table>
-  </div>
+  <h2>Today's signals</h2>
+  <div class="cards" id="cards"></div>
 
   <h2>Risk</h2>
   <div class="panel">
@@ -258,7 +259,13 @@ function render(D, world) {
   document.querySelectorAll("#tv,.tv2").forEach(e => e.textContent = D.target_vol_pct);
 
   // ---------- header + KPIs
-  d3.select("#meta").html(`Updated ${D.generated_at}<br><a href="https://github.com/gabsmm18" target="_blank">github.com/gabsmm18</a>`);
+  d3.select("#meta").html(`Updated ${D.generated_at}<br><a href="https://github.com/gabsmm18" target="_blank">github.com/gabsmm18</a><br>
+    <a href="mailto:mattia.mariani02@gmail.com">mattia.mariani02@gmail.com</a>`);
+  const srs = S.map(s => s.stats.sharpe).filter(v => v != null);
+  if (srs.length && D.portfolio) d3.select("#intro").html(`Five systematic macro strategies across rates and FX, combined in one equal-risk portfolio.
+    Individually they earn Sharpe ratios between ${fmt(d3.min(srs), 1)} and ${fmt(d3.max(srs), 1)}; because their returns are almost
+    uncorrelated, together they reach ${fmt(D.portfolio.stats.sharpe, 1)}. Each strategy is open source, built on monetary-policy
+    fundamentals, and updated automatically every week from FRED, the ECB Data Portal and Statistics Denmark.`);
   const P = D.portfolio;
   const kp = [
     [fmt(P?.stats.sharpe), "Portfolio Sharpe ratio"],
@@ -417,7 +424,7 @@ function miniLines(sel, dates, series) {
     .call(d3.axisLeft(y).ticks(4).tickSize(-(W - m.l - m.r)).tickFormat("")).select(".domain").remove();
   svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4)).select(".domain").remove();
   svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - m.b})`)
-    .call(d3.axisBottom(x).tickValues(dates.filter((d, i) => i % 24 === 0)).tickFormat(d => d.slice(0, 4)));
+    .call(d3.axisBottom(x).tickValues(dates.filter((d, i) => i % (12 * Math.max(1, Math.ceil(dates.length / 72))) === 0)).tickFormat(d => d.slice(0, 4)));
   series.forEach(([n, v, c]) => svg.append("path").datum(v.map((val, i) => [dates[i], val]).filter(p => p[1] != null))
     .attr("fill", "none").attr("stroke", c).attr("stroke-width", 2).attr("d", d3.line().x(p => x(p[0])).y(p => y(p[1]))));
   sel.append("div").attr("class", "chips").style("margin-top", "4px").html(series.map(([n, , c]) =>
