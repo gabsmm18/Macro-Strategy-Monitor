@@ -151,6 +151,16 @@ h2[id], header[id] { scroll-margin-top: 70px; }
 .card.how.flash { border-color: var(--text-secondary); box-shadow: 0 0 0 2px var(--text-muted); }
 @media (max-width: 900px) { .topnav .brand { display: none; } .links { overflow-x: auto; } .dd .menu { position: fixed; top: 52px; left: 12px; right: 12px; } }
 html { scroll-behavior: smooth; }
+.attr-lead { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+@media (max-width: 900px) { .attr-lead { grid-template-columns: 1fr; } }
+.attr-lead > div { padding: 0 20px; border-left: 1px solid var(--line); }
+.attr-lead > div:first-child { border-left: 0; padding-left: 0; }
+.attr-lead .v { font-size: 34px; font-weight: 300; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.attr-lead .v small { font-size: 16px; color: var(--text-secondary); margin-left: 4px; }
+.attr-lead .k { font-size: 13px; color: var(--text-secondary); }
+.attr-lead .d { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.sig { font-size: 10px; padding: 1px 6px; border-radius: 4px; margin-left: 6px; font-family: var(--mono); vertical-align: 1px; }
+.sig.yes { background: rgba(10,172,35,.18); color: #5fd474; } .sig.no { background: var(--surface-2); color: var(--text-muted); }
 footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 16px; }
 .err { color: var(--bad); font-size: 12px; }
 </style>
@@ -173,6 +183,7 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
       <div class="dd"><button>Risk ▾</button><div class="menu">
         <a href="#risk" data-sec="risk">Drawdowns, distribution &amp; costs</a>
         <a href="#regimes" data-sec="regimes">Stress episodes &amp; correlations</a>
+        <a href="#attribution" data-sec="attribution">Return attribution: alpha vs. factors</a>
         <a href="#positions" data-sec="positions">Position history</a></div></div>
       <div class="dd"><button>Strategies ▾</button><div class="menu" id="navStrategies">
         <a href="#strategies" data-sec="strategies">All strategies</a></div></div>
@@ -313,6 +324,19 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
     </div>
   </div>
 
+  <h2 id="attribution">Return attribution</h2>
+  <div class="panel">
+    <div class="attr-lead" id="attrLead"></div>
+    <div class="row" style="margin-top:18px"><b>Where the return comes from</b><span class="note">average annual return at 5% volatility, split into factor contributions and alpha</span></div>
+    <div id="attrBars"></div>
+    <div class="chips" id="attrLegend" style="margin-top:6px"></div>
+  </div>
+  <div class="panel" style="margin-top:16px; overflow-x:auto">
+    <div class="row"><b>Factor exposures</b><span class="note">regression of monthly returns on five standard factors · Newey-West t-statistics</span></div>
+    <table id="attrTable"></table>
+    <div class="note" style="margin-top:10px" id="attrNote"></div>
+  </div>
+
   <h2 id="positions">Position history</h2>
   <div class="panel" style="overflow-x:auto">
     <div class="row"><span class="note">Monthly position of each strategy over the last 15 years · blue = long, red = short, intensity = size</span></div>
@@ -429,6 +453,7 @@ function render(D, world) {
   renderCalc(D);
   renderCosts(D, S);
   renderTraditional(D);
+  renderAttribution(D);
   renderEvents(D);
   if (Object.keys(D.errors || {}).length)
     d3.select("#errs").html("Data issues in the last run: " + Object.entries(D.errors).map(([k, v]) => `${k} (${v})`).join("; "))
@@ -1050,6 +1075,72 @@ function renderNav(S) {
     document.querySelectorAll(".dd").forEach(dd => dd.classList.toggle("active", !!dd.querySelector(`a[data-sec="${en.target.id}"]`)));
   }), {rootMargin: "-70px 0px -70% 0px"});
   document.querySelectorAll("h2[id]").forEach(h => obs.observe(h));
+}
+
+
+const FACTOR_COLORS = {"Equities": "#7f8aa3", "Bonds": "#5a74a8", "US dollar": "#a08a68", "FX carry": "#8a6fb8", "FX trend": "#4f9a96"};
+const ALPHA_COLOR = "#f2c14e";
+
+function renderAttribution(D) {
+  const A = D.attribution; if (!A || !A.rows.length) { d3.select("#attribution").style("display", "none"); return; }
+  const F = A.factors, port = A.rows.find(r => r.id === "portfolio");
+  if (port) d3.select("#attrLead").html(`
+    <div><div class="k">Portfolio alpha</div><div class="v">${fmt(port.alpha_ann_pct, 1, true)}<small>% a year</small></div>
+      <div class="d">t-statistic ${fmt(port.t_alpha, 1)} ${Math.abs(port.t_alpha) > 2 ? '<span class="sig yes">significant</span>' : '<span class="sig no">not significant</span>'}</div></div>
+    <div><div class="k">Share of return that is alpha</div><div class="v">${fmt(Math.max(0, Math.min(100, port.alpha_share_pct)), 0)}<small>%</small></div>
+      <div class="d">the rest is explained by equities, bonds, the dollar, FX carry and FX trend</div></div>
+    <div><div class="k">Explained by the five factors (R²)</div><div class="v">${fmt(port.r2 * 100, 0)}<small>%</small></div>
+      <div class="d">of the portfolio's month-to-month variation · ${A.sample}</div></div>`);
+
+  // ---- diverging stacked bars
+  const rows = A.rows, segs = [...F, "Alpha"];
+  const color = k => k === "Alpha" ? ALPHA_COLOR : FACTOR_COLORS[k];
+  const W = 1180, rowH = 40, L = 200, R = 70, H = rows.length * rowH + 34;
+  const val = (r, k) => k === "Alpha" ? r.alpha_ann_pct : r.contrib_pct[k];
+  let lo = 0, hi = 0;
+  rows.forEach(r => { let p = 0, n = 0; segs.forEach(k => { const v = val(r, k) || 0; v >= 0 ? p += v : n += v; }); hi = Math.max(hi, p); lo = Math.min(lo, n); });
+  const x = d3.scaleLinear().domain([lo, hi]).nice().range([L, W - R]);
+  const svg = d3.select("#attrBars").append("svg").attr("viewBox", `0 0 ${W} ${H}`).attr("width", "100%");
+  svg.append("g").attr("class", "gridl").attr("transform", `translate(0,${H - 24})`).call(d3.axisBottom(x).ticks(8).tickSize(-(H - 30)).tickFormat("")).select(".domain").remove();
+  svg.append("g").attr("class", "axis").attr("transform", `translate(0,${H - 24})`).call(d3.axisBottom(x).ticks(8).tickFormat(v => v + "%")).select(".domain").remove();
+  svg.append("line").attr("x1", x(0)).attr("x2", x(0)).attr("y1", 4).attr("y2", H - 24).attr("stroke", css("--text-muted"));
+  rows.forEach((r, i) => {
+    const y = 8 + i * rowH, isP = r.id === "portfolio";
+    if (isP) svg.append("line").attr("x1", 0).attr("x2", W).attr("y1", y - 5).attr("y2", y - 5).attr("stroke", css("--line"));
+    svg.append("text").attr("x", L - 12).attr("y", y + 17).attr("text-anchor", "end").attr("fill", isP ? css("--text-primary") : css("--text-secondary"))
+      .attr("font-size", 12).attr("font-weight", isP ? 600 : 400).text(r.name);
+    let p = 0, n = 0;
+    segs.forEach(k => {
+      const v = val(r, k) || 0; if (Math.abs(v) < 1e-4) return;
+      const x0 = v >= 0 ? p : n + v, x1 = v >= 0 ? p + v : n; v >= 0 ? p += v : n += v;
+      svg.append("rect").attr("x", x(x0)).attr("y", y).attr("width", Math.max(0, x(x1) - x(x0) - 1)).attr("height", 24).attr("rx", 2)
+        .attr("fill", color(k)).attr("opacity", k === "Alpha" ? 1 : 0.85)
+        .on("mousemove", ev => showTip(ev, `<div class="t">${r.name}</div><div class="r"><span>${k === "Alpha" ? "Alpha (unexplained)" : k + " contribution"}</span><span>${fmt(v, 2, true)}% a year</span></div>` +
+          (k !== "Alpha" ? `<div class="r"><span>Beta to ${k}</span><span>${fmt(r.betas[k])}</span></div>` : `<div class="r"><span>t-statistic</span><span>${fmt(r.t_alpha, 1)}</span></div>`) +
+          `<div class="r"><span>Total average return</span><span>${fmt(r.mean_ann_pct, 2, true)}%</span></div>`))
+        .on("mouseleave", hideTip);
+    });
+    svg.append("text").attr("x", W - R + 8).attr("y", y + 17).attr("fill", css("--text-secondary")).attr("font-size", 11).attr("font-family", "var(--mono)")
+      .text(`${fmt(r.mean_ann_pct, 1, true)}%`);
+  });
+  d3.select("#attrLegend").html(segs.map(k => `<span class="chip" style="cursor:default"><span class="sw" style="background:${color(k)};height:8px;width:12px"></span>${k === "Alpha" ? "Alpha" : k}${k !== "Alpha" && A.factor_stats?.[k] ? ` <span class="note">(${fmt(A.factor_stats[k].ann_return_pct, 1, true)}% a year)</span>` : ""}</span>`).join(""));
+
+  // ---- table
+  const bcol = d3.scaleLinear().domain([-1, 0, 1]).range([css("--div-neg"), css("--div-mid"), css("--div-pos")]).clamp(true);
+  const t = d3.select("#attrTable");
+  t.append("tr").html(`<th>Strategy</th><th>Alpha / year</th><th>t(α)</th>` + F.map(k => `<th><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${FACTOR_COLORS[k]};margin-right:5px"></span>β ${k}</th>`).join("") + `<th>R²</th><th>Info ratio</th>`);
+  rows.forEach(r => {
+    const isP = r.id === "portfolio";
+    t.append("tr").html(`<td>${isP ? "<b>" + r.name + "</b>" : r.name}</td>
+      <td class="num" style="color:${ALPHA_COLOR}">${fmt(r.alpha_ann_pct, 2, true)}%</td>
+      <td class="num">${fmt(r.t_alpha, 1)}${Math.abs(r.t_alpha) > 2 ? '<span class="sig yes">✓</span>' : '<span class="sig no">–</span>'}</td>` +
+      F.map(k => { const b = r.betas[k], tb = r.t_betas[k];
+        return `<td class="num" style="background:${bcol(b * 2)};text-align:center" title="t = ${fmt(tb, 1)}">${fmt(b)}${Math.abs(tb) > 2 ? "*" : ""}</td>`; }).join("") +
+      `<td class="num">${fmt(r.r2 * 100, 0)}%</td><td class="num">${fmt(r.info_ratio)}</td>`);
+  });
+  d3.select("#attrNote").html(`<b>How to read it.</b> Each strategy's monthly returns (volatility-targeted ex ante to 5%) are regressed on five standard factors that anyone can buy cheaply: equities (NASDAQ), bonds (10-year Treasury total return), the US dollar (long USD vs. the G10 basket), FX carry (long top-3 / short bottom-3 G10 carry, no filter) and FX trend (12-month time-series momentum). ` +
+    `<b>Beta</b> is the exposure to each factor (* = significant); <b>alpha</b> is the return left over once all five are removed, i.e. the value added by the strategy itself. A <b>t-statistic</b> above 2 means the alpha is unlikely to be luck. <b>R²</b> is the share of month-to-month variation the factors explain; <b>information ratio</b> is alpha divided by the volatility of the unexplained part. ` +
+    `Sample ${A.sample}, in sample: the out-of-sample record will confirm it.`);
 }
 
 function renderHow(S) {
