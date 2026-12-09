@@ -154,7 +154,7 @@ def fx_carry():
     return {
         "returns": ret, "benchmark": bench, "benchmark_name": "Plain carry (no filter)",
         "turnover": to_period(out["results"]["Carry + Mom filter"]["cost"] / (3.0 / 10_000)), "cost_bp": 3.0,
-        "fx_book": book,
+        "fx_book": book, "_fx_data": (spot, rates),
         "signal": {
             "as_of": cur.attrs.get("as_of"), "position": num(sum(abs(b["weight"] or 0) for b in book)),
             "headline": (" / ".join(x for x in [f"Long {', '.join(longs)}" if longs else "",
@@ -325,6 +325,74 @@ def asset_correlations(panel_raw: dict, port: pd.Series, assets: pd.DataFrame) -
             "worst_equity_months": [{"month": str(i), "equities_pct": num(v["e"] * 100, 1),
                                      "portfolio_pct": num(v["p"] * 100, 2)} for i, v in worst.iterrows()]}
 
+
+
+# --------------------------------------------------------------------------
+# factor attribution: how much of each strategy is known risk premia, how much is alpha
+# --------------------------------------------------------------------------
+
+FACTOR_NAMES = ["Equities", "Bonds", "US dollar", "FX carry", "FX trend"]
+
+
+def build_factors(assets: pd.DataFrame, fx_data) -> pd.DataFrame:
+    """Five standard factors, monthly returns (decimal).
+    Equities = NASDAQ, Bonds = 10y Treasury total return, US dollar = long USD vs the G10 basket,
+    FX carry = long top-3 / short bottom-3 G10 carry (no filter), FX trend = 12-month time-series momentum."""
+    import fx_carry as fx
+    spot, rates = fx_data
+    carry = fx.compute_carry(rates)[spot.columns]
+    xr = fx.compute_excess_returns(spot, rates)
+    f = pd.DataFrame({
+        "Equities": assets["Equities (NASDAQ)"],
+        "Bonds": assets["US 10y Treasuries"],
+        "US dollar": -xr.mean(axis=1),
+        "FX carry": fx.backtest(fx.carry_weights(carry, 3), xr, cost_bps=0.0)["gross"],
+        "FX trend": fx.backtest(fx.ts_momentum_weights(fx.compute_momentum(xr, 12)), xr, cost_bps=0.0)["gross"],
+    })
+    if not isinstance(f.index, pd.PeriodIndex):
+        f.index = pd.DatetimeIndex(f.index).to_period("M")
+    return f.dropna()
+
+
+def factor_regression(r: pd.Series, F: pd.DataFrame) -> dict | None:
+    import statsmodels.api as sm
+    df = pd.concat([r.rename("r"), F], axis=1).dropna()
+    if len(df) < 60:
+        return None
+    X = sm.add_constant(df[FACTOR_NAMES])
+    m = sm.OLS(df["r"], X).fit(cov_type="HAC", cov_kwds={"maxlags": 3})
+    resid_vol = m.resid.std() * np.sqrt(12)
+    mean_ann = df["r"].mean() * 12 * 100
+    contrib = {k: num(m.params[k] * df[k].mean() * 12 * 100, 3) for k in FACTOR_NAMES}
+    alpha_ann = m.params["const"] * 12 * 100
+    return {
+        "alpha_ann_pct": num(alpha_ann, 2), "t_alpha": num(m.tvalues["const"]),
+        "betas": {k: num(m.params[k]) for k in FACTOR_NAMES},
+        "t_betas": {k: num(m.tvalues[k]) for k in FACTOR_NAMES},
+        "r2": num(m.rsquared), "info_ratio": num(alpha_ann / 100 / resid_vol if resid_vol > 0 else np.nan),
+        "mean_ann_pct": num(mean_ann, 2), "contrib_pct": contrib,
+        "alpha_share_pct": num(alpha_ann / mean_ann * 100 if mean_ann else np.nan, 0),
+        "months": int(len(df)), "start": str(df.index[0]), "end": str(df.index[-1]),
+    }
+
+
+def factor_attribution(results: dict, strategies: list, port: pd.Series, assets: pd.DataFrame) -> dict | None:
+    fx_data = results.get("fx_carry", {}).get("_fx_data")
+    if fx_data is None:
+        return None
+    F = build_factors(assets, fx_data)
+    rows = []
+    for s in strategies:
+        reg = factor_regression(ex_ante(results[s["id"]]["returns"]), F)
+        if reg:
+            rows.append({"id": s["id"], "name": s["name"], **reg})
+    reg = factor_regression(port, F)
+    if reg:
+        rows.append({"id": "portfolio", "name": "Equal-risk portfolio", **reg})
+    fstats = {k: {"ann_return_pct": num(F[k].mean() * 12 * 100), "ann_vol_pct": num(F[k].std() * np.sqrt(12) * 100)}
+              for k in FACTOR_NAMES}
+    return {"factors": FACTOR_NAMES, "rows": rows, "factor_stats": fstats,
+            "sample": f"{F.index[0]}–{F.index[-1]}"}
 
 # --------------------------------------------------------------------------
 # upcoming catalysts
@@ -569,10 +637,12 @@ def main():
         corr = {"ids": list(c.columns), "names": [s["name"] for s in strategies],
                 "matrix": [[num(v) for v in row] for row in c.values]}
 
-    traditional = None
+    traditional, attribution = None, None
     if port is not None:
         try:
-            traditional = asset_correlations(panel_raw, port, traditional_assets())
+            assets = traditional_assets()
+            traditional = asset_correlations(panel_raw, port, assets)
+            attribution = safe("attribution", lambda: factor_attribution(results, strategies, port, assets))
         except Exception as e:
             errors["traditional_assets"] = f"{type(e).__name__}: {e}"
             traceback.print_exc()
@@ -587,7 +657,7 @@ def main():
         "target_vol_pct": TARGET_VOL * 100,
         "strategies": strategies, "portfolio": portfolio, "correlation": corr,
         "central_banks": cb, "euro_area_codes": EURO_AREA, "divergence": divergence,
-        "traditional": traditional, "events": events, "commentary": commentary,
+        "traditional": traditional, "attribution": attribution, "events": events, "commentary": commentary,
         "commentary_archive": list(reversed(archive[:-1]))[:12],
         "cost_levels": COST_LEVELS, "errors": errors,
     }
