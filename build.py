@@ -138,30 +138,34 @@ def taylor_us():
 
 
 def fx_carry():
-    import fx_carry as fx
-    spot, rates = fx.load_data(verbose=False)
-    out = fx.run_all(spot, rates)
-    ret = to_period(out["results"]["Carry + Mom filter"]["net"])
-    bench = to_period(out["results"]["Carry"]["net"])
-    cur = fx.current_targets(spot, rates)
+    """G10 FX carry + value + momentum (replaces the old carry + momentum-filter book)."""
+    import fx_cvm as fx
+    spot, rates, cpi, _ = fx.load_data(verbose=False)
+    out = fx.run_all(spot, rates, cpi)
+    NEW, CARRY = "Carry + Value + Momentum (new)", "Carry"
+    ret = to_period(out["results"][NEW]["net"])
+    bench = to_period(out["results"][CARRY]["net"])
+    cur = fx.current_positions(out)
+    t = pd.Period(cur.attrs["as_of"], "M")
     book = []
     for ccy, row in cur.iterrows():
-        book.append({"ccy": ccy, "carry_pct": num(row["carry_%"]), "momentum_pct": num(row["momentum_%"]),
-                     "carry_weight": num(row["carry_weight"]), "weight": num(row["final_weight"]),
+        book.append({"ccy": ccy, "carry_pct": num(rates.loc[t, ccy]), "carry_diff_pp": num(row["Carry (pp)"]),
+                     "value_pct": num(row["Value (real FX gap, %)"]), "momentum_pct": num(row["Momentum 12m (%)"]),
+                     "score": num(row["Composite z"]), "weight": num(row["Weight next month"]),
                      "countries": CCY_COUNTRIES.get(ccy, [])})
     longs = [b["ccy"] for b in book if (b["weight"] or 0) > 0]
     shorts = [b["ccy"] for b in book if (b["weight"] or 0) < 0]
     return {
-        "returns": ret, "benchmark": bench, "benchmark_name": "Plain carry (no filter)",
-        "turnover": to_period(out["results"]["Carry + Mom filter"]["cost"] / (3.0 / 10_000)), "cost_bp": 3.0,
-        "fx_book": book, "_fx_data": (spot, rates),
+        "returns": ret, "benchmark": bench, "benchmark_name": "Plain carry",
+        "turnover": to_period(out["results"][NEW]["turnover"]), "cost_bp": 3.0,
+        "fx_book": book, "_fx_data": (spot, rates, out["xr"]),
         "signal": {
             "as_of": cur.attrs.get("as_of"), "position": num(sum(abs(b["weight"] or 0) for b in book)),
             "headline": (" / ".join(x for x in [f"Long {', '.join(longs)}" if longs else "",
                                                 f"short {', '.join(shorts)}" if shorts else ""] if x) + " vs USD")
                         if (longs or shorts) else "Flat",
             "metrics": {b["ccy"]: b["weight"] for b in book},
-            "comment": "Top-3 vs bottom-3 G10 carry, each leg kept only if its 3-month momentum agrees.",
+            "comment": "Top-3 vs bottom-3 G10 currencies ranked on an equal-weighted z-score of carry, real-exchange-rate value and 12-month momentum.",
         },
     }
 
@@ -242,6 +246,49 @@ def fed_ecb_strategies():
     return euro, div, cb, {"value": num(d), "position": num(d_pos)}
 
 
+def macro_momentum():
+    """G10 macro momentum: bonds, equities and FX positioned on 12-month trends in fundamentals."""
+    import macro_momentum as mm
+    data = mm.load_data(verbose=False)
+    out = mm.build(data["panels"])
+    ret = out["comp"]["Macro momentum (all)"].dropna()
+    # aggregate notional turnover and its average cost (costs differ by asset class)
+    n, lev = len(out["weights"]), out["agg_lev"].reindex(ret.index).ffill().fillna(1.0)
+    to, cost = 0.0, 0.0
+    for (asset, _, _), w in out["weights"].items():
+        t = w.diff().abs().sum(axis=1).reindex(ret.index).fillna(0.0) / n * lev
+        to, cost = to + t, cost + t * mm.COST_BP[asset]
+    eff_bp = float(cost.sum() / to.sum()) if float(to.sum()) > 0 else 2.0
+    pos = mm.current_positions(out)
+    names = {"Bonds": "10y", "Equities": "equities", "FX": "vs USD"}
+
+    def top(asset):
+        v = pos[asset].dropna()
+        if v.empty:
+            return None, None
+        k = v.abs().idxmax()
+        return k, float(v[k])
+
+    trades = {a: top(a) for a in ["Bonds", "Equities", "FX"]}
+    label = lambda a: (f"{'Long' if trades[a][1] > 0 else 'Short'} {trades[a][0]} {names[a]} ({trades[a][1]:+.2f})"
+                       if trades[a][0] else "–")
+    net_eq = float(np.clip(pos["Equities"].sum(), -1, 1))
+    snap = mm.signal_snapshot(out)
+    return {
+        "returns": to_period(ret), "benchmark": None, "benchmark_name": None,
+        "turnover": to_period(to), "cost_bp": eff_bp,
+        "signal": {
+            "as_of": pos.attrs["as_of"], "position": num(net_eq),
+            "headline": "; ".join(label(a) for a in ["Bonds", "Equities", "FX"]),
+            "metrics": {"Net 10y bonds (notional)": num(pos["Bonds"].sum()), "Net equities": num(pos["Equities"].sum()),
+                        "Largest bond trade": label("Bonds"), "Largest equity trade": label("Equities"),
+                        "Largest FX trade": label("FX")},
+            "comment": "24 books (3 asset classes × 4 macro themes × long-short/directional) at 10% vol each; bar = net equity exposure.",
+        },
+        "macro_snapshot": {c: {k: num(v) for k, v in row.items()} for c, row in snap.iterrows()},
+    }
+
+
 def krone_monitor():
     import dkk_peg as dk
     df = dk.load_data(verbose=False)
@@ -263,12 +310,12 @@ STRATEGY_META = [
      "10-year Treasury duration timed by the gap between yields and a Taylor rule."),
     ("euro_taylor", "Euro Taylor-rule duration", "Rates", "fed-ecb-policy-divergence-strategy",
      "Euro-area 2-year duration timed by an ELB-constrained Taylor-rule gap."),
-    ("divergence", "Fed–ECB divergence spread", "Rates RV", "fed-ecb-policy-divergence-strategy",
-     "US vs euro 2-year spread driven by the difference between the two Taylor gaps."),
+    ("macro_mom", "G10 macro momentum", "Multi-asset", "g10-macro-momentum",
+     "G10 bonds, equities and currencies positioned on 12-month trends in growth, inflation, competitiveness, policy and risk sentiment."),
     ("mortgage", "Danish mortgage carry", "Rates RV", "Danish-mbs-rate-neutral-carry",
      "Beta-hedged Danish covered bonds vs government bonds, sized by the carry z-score."),
-    ("fx_carry", "G10 FX carry + momentum", "FX", "FX-carry-crash-insurance",
-     "Top-3 vs bottom-3 G10 carry with a momentum crash filter."),
+    ("fx_carry", "G10 FX carry + value + momentum", "FX", "g10-fx-carry-value-momentum",
+     "Top-3 vs bottom-3 G10 currencies ranked on carry, value and momentum."),
 ]
 
 
@@ -338,16 +385,17 @@ def build_factors(assets: pd.DataFrame, fx_data) -> pd.DataFrame:
     """Five standard factors, monthly returns (decimal).
     Equities = NASDAQ, Bonds = 10y Treasury total return, US dollar = long USD vs the G10 basket,
     FX carry = long top-3 / short bottom-3 G10 carry (no filter), FX trend = 12-month time-series momentum."""
-    import fx_carry as fx
-    spot, rates = fx_data
-    carry = fx.compute_carry(rates)[spot.columns]
-    xr = fx.compute_excess_returns(spot, rates)
+    import fx_cvm as fx
+    spot, rates, xr = fx_data
+    carry = fx.carry_signal(rates)[spot.columns]
+    mom = fx.momentum_signal(xr, 12)
+    trend_w = np.sign(mom).div(mom.notna().sum(axis=1).replace(0, np.nan), axis=0).fillna(0.0)
     f = pd.DataFrame({
         "Equities": assets["Equities (NASDAQ)"],
         "Bonds": assets["US 10y Treasuries"],
         "US dollar": -xr.mean(axis=1),
-        "FX carry": fx.backtest(fx.carry_weights(carry, 3), xr, cost_bps=0.0)["gross"],
-        "FX trend": fx.backtest(fx.ts_momentum_weights(fx.compute_momentum(xr, 12)), xr, cost_bps=0.0)["gross"],
+        "FX carry": fx.backtest(fx.rank_weights(carry, 3), xr, cost_bps=0.0)["gross"],
+        "FX trend": fx.backtest(trend_w, xr, cost_bps=0.0)["gross"],
     })
     if not isinstance(f.index, pd.PeriodIndex):
         f.index = pd.DatetimeIndex(f.index).to_period("M")
@@ -410,7 +458,7 @@ FRED_RELEASES = {   # FRED release id -> (name, why it matters for the signals)
 def upcoming_events(today: str, n: int = 10) -> list:
     ev = [{"date": d, "event": "FOMC rate decision", "bank": "Fed",
            "impact": "Changes the Fed policy rate (policy gap) and repricing of the 2-year yield (market gap); "
-                     "drives the US duration and Fed–ECB divergence signals."} for d in FOMC_DECISIONS]
+                     "drives the US duration signal and the US legs of macro momentum."} for d in FOMC_DECISIONS]
     ev += [{"date": d, "event": "ECB monetary policy decision", "bank": "ECB",
             "impact": "Moves the euro policy rate and 2-year yields (euro gap, divergence); Danmarks Nationalbank "
                       "normally adjusts its rate the same day to keep the krone peg."} for d in ECB_DECISIONS]
@@ -453,9 +501,8 @@ def weekly_commentary(strategies, cb, divergence, portfolio, previous) -> dict:
             f"Policy pricing: the US 2-year yield ({us['y2']:.2f}%) sits {abs(us['market_gap']):.2f}pp "
             f"{'above' if us['market_gap'] > 0 else 'below'} the Taylor rule ({us['taylor']:.2f}%), while the euro "
             f"2-year ({ea['y2']:.2f}%) is {abs(ea['market_gap']):.2f}pp {'above' if ea['market_gap'] > 0 else 'below'} "
-            f"its rule ({ea['taylor']:.2f}%). The divergence signal is {divergence['value']:+.2f}pp, so the spread "
-            f"trade is {'long US vs EUR' if divergence['position'] > 0 else 'long EUR vs US'} 2y "
-            f"({divergence['position']:+.2f}).")
+            f"its rule ({ea['taylor']:.2f}%). The gap difference (US − euro) is {divergence['value']:+.2f}pp: the "
+            f"{'US' if divergence['value'] > 0 else 'euro'} curve prices its central bank more hawkishly relative to fundamentals.")
     if dk:
         lines.append(f"Krone peg: exchange-market pressure is {dk['emp']:+.2f} with EUR/DKK at {dk['eurdkk']:.4f}. "
                      f"{dk['reading']}")
@@ -581,7 +628,9 @@ def main():
     if (r := safe("mortgage", mortgage_spread)):
         results["mortgage"] = r
     if (r := safe("fed_ecb", fed_ecb_strategies)):
-        results["euro_taylor"], results["divergence"], cb, divergence = r
+        results["euro_taylor"], _, cb, divergence = r      # divergence kept as an indicator, no longer traded
+    if (r := safe("macro_mom", macro_momentum)):
+        results["macro_mom"] = r
     if (r := safe("krone", krone_monitor)):
         cb["dk"] = r
 
@@ -613,6 +662,8 @@ def main():
             entry["positions"] = {"dates": [str(i) for i in ps.index], "values": [num(v) for v in ps]}
         if "fx_book" in res:
             entry["fx_book"] = res["fx_book"]
+        if "macro_snapshot" in res:
+            entry["macro_snapshot"] = res["macro_snapshot"]
         strategies.append(entry)
 
     # equal-risk portfolio: every strategy vol-targeted ex ante, then averaged
