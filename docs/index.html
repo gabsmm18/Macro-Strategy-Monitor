@@ -215,7 +215,7 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
       <div class="row">
         <div class="toggle" id="layerToggle">
           <button data-l="policy" class="on">Policy mispricing</button>
-          <button data-l="fx">FX carry book</button>
+          <button data-l="fx">FX book</button>
         </div>
         <div class="legend" id="mapLegend"></div>
       </div>
@@ -272,7 +272,7 @@ footer { margin-top: 40px; color: var(--text-muted); font-size: 12px; border-top
   <div class="grid2 even">
     <div class="panel"><div class="row"><b>Krone peg: exchange-market pressure</b><span class="note">z-score · beyond ±1 = significant pressure</span></div>
       <div id="emp"></div><div class="note" id="empNote"></div></div>
-    <div class="panel"><div class="row"><b>G10 carry ranking</b><span class="note">3-month interest rate · colour = current weight</span></div>
+    <div class="panel"><div class="row"><b>G10 carry ranking</b><span class="note">3-month interest rate · colour = weight from the carry + value + momentum score</span></div>
       <div id="carryRank"></div></div>
   </div>
 
@@ -494,7 +494,7 @@ function renderMap(D, world, byId) {
       .attr("fill", "none").attr("stroke", css("--text-secondary")).attr("stroke-width", 1.5).attr("stroke-dasharray", "4 4");
     arcG.append("text").attr("x", mx).attr("y", my + 28).attr("text-anchor", "middle")
       .attr("fill", css("--text-primary")).attr("font-size", 12).attr("font-family", "var(--mono)")
-      .text(`Divergence ${fmt(D.divergence.value, 2, true)}pp → position ${fmt(D.divergence.position, 2, true)}`);
+      .text(`Taylor-gap divergence (US − euro) ${fmt(D.divergence.value, 2, true)}pp`);
   }
 
   function setLayer(l) {
@@ -530,16 +530,17 @@ function renderMap(D, world, byId) {
         .classed("active", d => !!ccyOf[d.id])
         .on("mousemove", (ev, d) => {
           const b = ccyOf[d.id]; if (!b) return hideTip();
-          showTip(ev, `<div class="t">${b.ccy}</div><div class="r"><span>3m rate</span><span>${fmt(b.carry_pct)}%</span></div>
-            <div class="r"><span>3m momentum</span><span>${fmt(b.momentum_pct, 2, true)}%</span></div>
-            <div class="r"><span>Carry weight</span><span>${fmt(b.carry_weight, 2, true)}</span></div>
-            <div class="r"><span>After momentum filter</span><span>${fmt(b.weight, 2, true)}</span></div>`);
+          showTip(ev, `<div class="t">${b.ccy}</div><div class="r"><span>Carry vs USD</span><span>${fmt(b.carry_diff_pp, 2, true)}pp</span></div>
+            <div class="r"><span>Value (real FX gap)</span><span>${fmt(b.value_pct, 1, true)}%</span></div>
+            <div class="r"><span>12m momentum</span><span>${fmt(b.momentum_pct, 1, true)}%</span></div>
+            <div class="r"><span>Composite score</span><span>${fmt(b.score, 2, true)}</span></div>
+            <div class="r"><span>Weight</span><span>${fmt(b.weight, 2, true)}</span></div>`);
         })
         .on("mouseleave", hideTip).on("click", () => showDetail("fx"));
       d3.select("#mapLegend").html(`<span>short</span>
         <span class="bar" style="background:linear-gradient(90deg,${css("--div-pos")},${css("--div-mid")},${css("--div-neg")})"></span>
         <span>long vs USD</span>`);
-      d3.select("#mapNote").text("Colour = target weight of each G10 currency in the carry book (top-3 vs bottom-3 interest rates, filtered by 3-month momentum).");
+      d3.select("#mapNote").text("Colour = target weight of each G10 currency vs USD: long the 3 best and short the 3 worst on a composite of carry, value and momentum.");
     }
   }
   d3.selectAll("#layerToggle button").on("click", function () { setLayer(this.dataset.l); showDetail(this.dataset.l === "fx" ? "fx" : "ea"); });
@@ -547,13 +548,13 @@ function renderMap(D, world, byId) {
   function showDetail(r) {
     const el = d3.select("#detail").html("");
     if (r === "fx") {
-      el.append("h3").text("G10 carry book");
+      el.append("h3").text("G10 FX book: carry + value + momentum");
       el.append("div").attr("class", "bank").text(`Target weights as of ${byId.fx_carry?.signal.as_of ?? "–"}`);
       const t = el.append("table");
-      t.append("tr").html("<th>Currency</th><th>3m rate</th><th>Momentum</th><th>Weight</th>");
-      book.slice().sort((a, b) => b.carry_pct - a.carry_pct).forEach(b =>
-        t.append("tr").html(`<td>${b.ccy}</td><td class="num">${fmt(b.carry_pct)}%</td><td class="num">${fmt(b.momentum_pct, 2, true)}%</td>
-          <td class="num">${fmt(b.weight, 2, true)}</td>`));
+      t.append("tr").html("<th>Currency</th><th>Carry</th><th>Value</th><th>Mom. 12m</th><th>Score</th><th>Weight</th>");
+      book.slice().sort((a, b) => (b.score ?? -9) - (a.score ?? -9)).forEach(b =>
+        t.append("tr").html(`<td>${b.ccy}</td><td class="num">${fmt(b.carry_diff_pp, 2, true)}</td><td class="num">${fmt(b.value_pct, 1, true)}%</td>
+          <td class="num">${fmt(b.momentum_pct, 1, true)}%</td><td class="num">${fmt(b.score, 2, true)}</td><td class="num">${fmt(b.weight, 2, true)}</td>`));
       return;
     }
     const c = CB[r]; if (!c) return;
@@ -772,14 +773,14 @@ const HOW = {
   euro_taylor: {idea: "The same logic for the ECB, with a floor at the effective lower bound so the rule never asks for rates the ECB could not set.",
     signal: "Euro 2-year AAA yield minus the ELB-constrained Taylor rule (core HICP, unemployment vs its 10-year average).",
     trade: "Euro-area 2-year government bonds."},
-  divergence: {idea: "When the Fed and the ECB are mispriced in different directions, the spread between US and euro rates should converge.",
-    signal: "US Taylor gap minus euro Taylor gap: which market prices its central bank more hawkishly relative to fundamentals.",
-    trade: "Long US 2y vs short EUR 2y (or the reverse): close to neutral to the global level of rates."},
+  macro_mom: {idea: "Markets absorb macroeconomic news slowly: after a year of accelerating growth, equities keep rising and bonds keep falling. Following the trend in fundamentals, not prices, captures that slow adjustment (Brooks 2017, AQR).",
+    signal: "12-month changes in the OECD leading indicator, CPI inflation, the currency vs a G10 basket, the 3-month rate and the local equity market, mapped to buy/sell signals for each asset class.",
+    trade: "10 government bond markets, 10 equity markets and 9 currencies: long-short and directional books, each at 10% volatility, averaged."},
   mortgage: {idea: "Danish callable mortgage bonds pay a spread over government bonds as compensation for prepayment risk; part of it is a hidden bet on rates.",
     signal: "Rolling beta strips out the rate exposure; position sized by the z-score of the hedged carry (cheap vs history → larger).",
     trade: "Long 30y callable covered bonds, short a beta-weighted amount of 10y government bonds."},
-  fx_carry: {idea: "High-yield currencies earn the rate differential but crash in risk-off episodes. Momentum identifies when carry is unwinding.",
-    signal: "Rank G10 currencies by 3-month interest rate; keep each leg only if its 3-month momentum agrees.",
+  fx_carry: {idea: "Carry pays steadily but crashes in risk-off episodes. Value (cheap currencies tend to recover) and momentum (trends persist) are two other FX risk premia that diversify it.",
+    signal: "Each month the 9 currencies are z-scored on carry (rate differential vs USD), value (real exchange rate vs its 5-year average) and 12-month momentum; the three scores are averaged.",
     trade: "Long top-3 / short bottom-3 G10 currencies vs USD, monthly rebalancing."},
 };
 
@@ -860,13 +861,13 @@ function renderPressure(D, byId) {
   svg.append("g").attr("class", "axis").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).tickSize(0)).select(".domain").remove();
   svg.selectAll("rect").data(book).join("rect").attr("x", b => x(Math.min(0, b.carry_pct))).attr("y", b => y(b.ccy))
     .attr("width", b => Math.abs(x(b.carry_pct) - x(0))).attr("height", y.bandwidth()).attr("rx", 3)
-    .attr("fill", b => col(b.weight || 0)).attr("stroke", b => (b.carry_weight || 0) !== 0 ? css("--text-muted") : "none")
+    .attr("fill", b => col(b.weight || 0)).attr("stroke", "none")
     .on("mousemove", (ev, b) => showTip(ev, `<div class="t">${b.ccy}</div><div class="r"><span>3m rate</span><span>${fmt(b.carry_pct)}%</span></div>
-      <div class="r"><span>3m momentum</span><span>${fmt(b.momentum_pct, 2, true)}%</span></div><div class="r"><span>Carry signal</span><span>${fmt(b.carry_weight, 2, true)}</span></div>
-      <div class="r"><span>Final weight</span><span>${fmt(b.weight, 2, true)}</span></div>`)).on("mouseleave", hideTip);
+      <div class="r"><span>Carry vs USD</span><span>${fmt(b.carry_diff_pp, 2, true)}pp</span></div><div class="r"><span>Composite score</span><span>${fmt(b.score, 2, true)}</span></div>
+      <div class="r"><span>Weight</span><span>${fmt(b.weight, 2, true)}</span></div>`)).on("mouseleave", hideTip);
   svg.selectAll("text.lab").data(book).join("text").attr("class", "lab").attr("x", W - m.r + 6).attr("y", b => y(b.ccy) + y.bandwidth() / 2 + 4)
     .attr("fill", css("--text-secondary")).attr("font-size", 11).attr("font-family", "var(--mono)")
-    .text(b => (b.weight || 0) > 0 ? `long ${fmt(b.weight)}` : (b.weight || 0) < 0 ? `short ${fmt(-b.weight)}` : (b.carry_weight ? "filtered" : "–"));
+    .text(b => (b.weight || 0) > 0 ? `long ${fmt(b.weight)}` : (b.weight || 0) < 0 ? `short ${fmt(-b.weight)}` : "–");
 }
 
 const cumToRet = cum => cum.map((v, i) => v == null ? null : i === 0 ? v : v - (cum[i - 1] ?? 0));
