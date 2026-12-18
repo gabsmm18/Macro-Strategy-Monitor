@@ -35,6 +35,20 @@
    "signal_month": "2026-11",
    "position": 0.99,
    "headline": "Long - / short SEK, JPY, CHF vs USD"
+  },
+  {
+   "logged_on": "2026-12-18",
+   "strategy": "macro_mom",
+   "signal_month": "2026-12",
+   "position": -0.17,
+   "headline": "Long AUD 10y (+0.95); Short AUD equities (-0.39); Long NOK vs USD (+0.29)"
+  },
+  {
+   "logged_on": "2026-12-18",
+   "strategy": "mortgage",
+   "signal_month": "2026-11",
+   "position": 0.0,
+   "headline": "Long Danish mortgage bonds vs beta-hedged government (0.00x)"
   }
  ]
 }
